@@ -39,6 +39,11 @@ from wintoios.github_builder.budget import (
 )
 from wintoios.github_builder.codemagic import CodemagicBuilder
 from wintoios.github_builder.snapshot import get_origin_remote_url
+from wintoios.signer.bundle_patch import (
+    BundlePatchError,
+    build_local_flutter_bundle,
+    patch_ipa_flutter_assets,
+)
 from wintoios.signer.zsign import (
     SignResult,
     clean_dist_directory,
@@ -316,6 +321,7 @@ def execute_run_pipeline(
     use_oslog: bool = False,
     startup_timeout: float = 60.0,
     strip_extensions: bool | None = None,
+    sync_bundle: bool = True,
     yes: bool = False,
     apple_id: str | None = None,
     anisette_url: str | None = None,
@@ -457,6 +463,15 @@ def execute_run_pipeline(
             )
         if on_status:
             on_status(f"Using existing unsigned IPA: {unsigned_ipa.name}")
+        if sync_bundle and (root / "lib").is_dir():
+            if on_status:
+                on_status("Syncing latest Dart code & assets locally (`flutter build bundle`, 0 CI min)...")
+            try:
+                assets_dir = build_local_flutter_bundle(root)
+                patch_ipa_flutter_assets(unsigned_ipa=unsigned_ipa, flutter_assets_dir=assets_dir)
+            except BundlePatchError as exc:
+                if on_warning:
+                    on_warning(f"Local bundle sync skipped ({exc}); re-signing cached IPA as-is.")
     else:
         raise ValueError(f"Unsupported run mode: {mode!r}")
 

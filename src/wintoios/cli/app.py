@@ -252,6 +252,11 @@ def run(
         "--strip-extensions/--no-strip-extensions",
         help="Strip incompatible `.appex` extensions when signing with a free Apple ID.",
     ),
+    sync_bundle: bool = typer.Option(
+        True,
+        "--sync-bundle/--no-sync-bundle",
+        help="In `--install` mode, update Dart/assets inside cached IPA locally (0 CI min).",
+    ),
     oslog: bool = typer.Option(
         False, "--oslog", help="Use `developer dvt oslog` instead of `syslog live`."
     ),
@@ -285,6 +290,7 @@ def run(
             use_oslog=oslog,
             startup_timeout=timeout,
             strip_extensions=strip_extensions,
+            sync_bundle=sync_bundle,
             yes=yes,
             apple_id=apple_id,
             anisette_url=anisette_url,

@@ -2,6 +2,8 @@
 
 **Build, sign, install, and live hot-reload Flutter apps on a physical iPhone or iPad from Windows — no Mac required.**
 
+> **Physical iPhone / iPad Required:** Apple's iOS Simulator only runs on macOS, so there is **no iOS Simulator on Windows**. You must connect a **physical iPhone or iPad via USB** (with Developer Mode turned on and Apple's USB driver installed). *(Tip: use `flutter run -d windows` or `chrome` if you only want quick UI layout previews without a phone.)*
+
 WinToIOSFlutter compiles your local Flutter project (including uncommitted changes) on free cloud macOS runners, signs the `.ipa` on Windows using a free Apple ID or paid developer certificate, installs it over USB, and attaches **`flutter attach`** for live **Hot Reload (`r`)**, **Hot Restart (`R`)**, and auto-reload on save (**`--watch`**).
 
 ---
@@ -110,13 +112,16 @@ While running: press **`r`** (Hot Reload), **`R`** (Hot Restart), **`q`** (Quit)
 
 ## 4. Zero-Waste CI & Budget Protection
 
-> **GitHub Billing Tip:** `macos-latest` runners count at **10×** (a 5-minute macOS build = 50 billed minutes of GitHub Free's 2,000 min/month). Keep a **`$0` Actions spending budget cap** in **GitHub Settings → Billing and plans → Budgets and alerts** so overages are blocked automatically.
+> **GitHub Billing Tip:** On **private** repos, GitHub `macos-latest` runners count at **10×** (a 5-minute macOS build = 50 billed minutes of GitHub Free's 2,000 min/month). Keep a **`$0` Actions spending budget cap** in **GitHub Settings → Billing and plans → Budgets and alerts** so overages are blocked automatically.
 
-- **Auto Fast-Run (`0 CI min`):** Every build stores a hash of native files (`ios/**`, `pubspec.lock`, `assets/**`, `wintoios.json`) in `.wintoios/state.json`. When only Dart code (`lib/**`) changes, `winToIOSFlutter run` defaults straight to **`[2] Fast Run`**.
-- **Quota Guard:** Running `--rebuild` with no native changes asks for confirmation first, and `%LOCALAPPDATA%\winToIOSFlutter\usage.json` warns at **75%** and **90%** monthly quota usage.
-- **Alternative Providers:**
-  - **Codemagic (500 real macOS min/mo, 1× multiplier):** [codemagic.io](https://codemagic.io/) — run `winToIOSFlutter init --provider codemagic --codemagic-app-id <APP_ID>` and set `$env:CODEMAGIC_API_TOKEN`.
-  - **Self-Hosted Mac Runner (0 billed minutes):** Set `"provider": "self-hosted"` in `wintoios.json`.
+How to minimize (or eliminate) cloud macOS build minutes:
+- **Dart-only edits (`lib/**`) — `0 CI min`:** Run `winToIOSFlutter run --fast` (or `--watch`). No cloud build, no re-install — attaches Hot Reload directly in seconds.
+- **7-day expiry OR Dart + Asset edits (`lib/**`, `assets/**`) — `0 CI min`:** Run `winToIOSFlutter run --install`. It runs `flutter build bundle` locally on Windows (~2s), updates `kernel_blob.bin` and assets inside your cached `dist/*-unsigned.ipa`, and re-signs for another 7 days via `zsign` — **no macOS cloud rebuild required!**
+- **Auto Fast-Run:** Every build hashes native files (`ios/**`, `pubspec.lock`, `assets/**`, `wintoios.json`) in `.wintoios/state.json`. When only Dart code changed, `winToIOSFlutter run` defaults straight to **`[2] Fast Run`**, and `--rebuild` asks before burning CI minutes.
+- **Alternative CI Providers:**
+  - **Codemagic (500 real macOS min/mo, 1× multiplier):** [codemagic.io](https://codemagic.io/) — ~125 builds/mo free (`winToIOSFlutter init --provider codemagic --codemagic-app-id <APP_ID>` + `$env:CODEMAGIC_API_TOKEN`).
+  - **Public GitHub Repo (`0 billed min`):** Public repositories have unlimited standard GitHub Actions runners *(only use for open-source apps — never commit secrets or private code to a public repo)*.
+  - **Self-Hosted Mac Runner (`0 billed min`):** Set `"provider": "self-hosted"` in `wintoios.json`.
 
 ---
 
@@ -129,7 +134,7 @@ While running: press **`r`** (Hot Reload), **`R`** (Hot Restart), **`q`** (Quit)
 | `winToIOSFlutter run` | Smart interactive menu (defaults to Fast Run when safe) | `Auto` |
 | `winToIOSFlutter run --rebuild` | Cloud macOS build → local sign → USB install → attach | `~30–50 billed min` |
 | `winToIOSFlutter run --fast` | Launch already-installed app & attach Hot Reload | `0 min` |
-| `winToIOSFlutter run --install` | Re-sign & install latest `dist/*-unsigned.ipa` | `0 min` |
+| `winToIOSFlutter run --install` | Patch Dart/assets locally (~2s), re-sign & install cached IPA | `0 min` |
 | `winToIOSFlutter run --watch` | Auto Hot Reload (`r`) whenever `.dart` files change | — |
 | `winToIOSFlutter auth` | Pre-authenticate Apple ID (SRP + Anisette v3 + 2FA) | `0 min` |
 | `winToIOSFlutter custom-device register` | Enable iPhone target in VS Code / Android Studio **F5** | `0 min` |
@@ -139,6 +144,8 @@ While running: press **`r`** (Hot Reload), **`R`** (Hot Restart), **`q`** (Quit)
 
 ## 6. Quick Troubleshooting
 
+- **No iOS Simulator:** Apple only ships iOS Simulator on macOS. On Windows, you need a physical iPhone/iPad over USB (use `flutter run -d windows` or `chrome` for quick non-device UI layout checks).
+- **7-day Free Apple ID expiry / Dart-only updates:** You do **not** need `--rebuild`. Run `winToIOSFlutter run --install` to locally sync Dart/assets and re-sign your cached IPA for 7 more days in **0 CI minutes**, or `--fast` while within the 7-day window.
 - **iPhone not detected:** Run `winget install -e --id Apple.iTunes` (or `9NP83LWLPZ9K`), unlock iPhone, tap **Trust This Computer**, and run `winToIOSFlutter doctor`.
 - **Uncommitted changes:** `winToIOSFlutter` creates a temporary snapshot (`refs/wintoios/snap-*`) using an isolated git index and cleans it up automatically — `main` stays untouched.
 - **Free Apple ID Bundle ID taken (`9401`):** Automatically rewrites to `com.wto.<hash>.<app>` when registering the App ID and signs with `-b`.

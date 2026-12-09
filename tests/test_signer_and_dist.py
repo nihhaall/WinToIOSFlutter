@@ -212,3 +212,32 @@ def test_sign_ipa_rejects_expired_or_unprovisioned_device(tmp_path: Path) -> Non
     info = inspect_ipa(unsigned)
     assert info.bundle_id == "com.example.app"
     assert info.executable_name == "Runner"
+
+
+def test_patch_ipa_flutter_assets_updates_kernel_and_preserves_engine_snapshots(tmp_path: Path) -> None:
+    from wintoios.signer.bundle_patch import patch_ipa_flutter_assets
+
+    ipa = tmp_path / "App-unsigned.ipa"
+    with zipfile.ZipFile(ipa, "w") as zf:
+        zf.writestr("Payload/Runner.app/Info.plist", b"<plist/>")
+        zf.writestr("Payload/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin", b"OLD_DART")
+        zf.writestr("Payload/Runner.app/Frameworks/App.framework/flutter_assets/vm_snapshot_data", b"MAC_VM_SNAP")
+        zf.writestr("Payload/Runner.app/Frameworks/App.framework/flutter_assets/isolate_snapshot_data", b"MAC_ISO_SNAP")
+        zf.writestr("Payload/Runner.app/Frameworks/App.framework/flutter_assets/assets/old.png", b"OLD_PNG")
+
+    local_assets = tmp_path / "flutter_assets"
+    (local_assets / "assets").mkdir(parents=True)
+    (local_assets / "kernel_blob.bin").write_bytes(b"NEW_DART_FROM_WIN")
+    (local_assets / "vm_snapshot_data").write_bytes(b"WIN_VM_SHOULD_NOT_OVERWRITE")
+    (local_assets / "assets" / "new.png").write_bytes(b"NEW_PNG")
+
+    patch_ipa_flutter_assets(unsigned_ipa=ipa, flutter_assets_dir=local_assets)
+
+    with zipfile.ZipFile(ipa, "r") as zf:
+        names = set(zf.namelist())
+        assert "Payload/Runner.app/Info.plist" in names
+        assert zf.read("Payload/Runner.app/Frameworks/App.framework/flutter_assets/kernel_blob.bin") == b"NEW_DART_FROM_WIN"
+        assert zf.read("Payload/Runner.app/Frameworks/App.framework/flutter_assets/vm_snapshot_data") == b"MAC_VM_SNAP"
+        assert zf.read("Payload/Runner.app/Frameworks/App.framework/flutter_assets/isolate_snapshot_data") == b"MAC_ISO_SNAP"
+        assert zf.read("Payload/Runner.app/Frameworks/App.framework/flutter_assets/assets/new.png") == b"NEW_PNG"
+        assert "Payload/Runner.app/Frameworks/App.framework/flutter_assets/assets/old.png" not in names
