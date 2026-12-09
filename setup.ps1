@@ -3,45 +3,108 @@
     Installs missing Windows prerequisites for WinToIOSFlutter (skips tools already installed).
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\setup.ps1
+    powershell -ExecutionPolicy Bypass -File .\setup.ps1 -CheckOnly
     powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipDocker
 #>
 param(
-    [switch]$SkipDocker
+    [switch]$SkipDocker,
+    [switch]$CheckOnly
 )
 
 $ErrorActionPreference = "Continue"
+
+function Test-RealPython311Plus {
+    $candidates = @()
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -notlike "*\Microsoft\WindowsApps\*") {
+        $candidates += $cmd.Source
+    }
+    $localDirs = @(
+        "$env:LocalAppData\Python\bin\python.exe"
+    ) + (Get-ChildItem "$env:LocalAppData\Programs\Python\Python3*\python.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+    foreach ($p in $localDirs) {
+        if ($p -and (Test-Path $p)) { $candidates += $p }
+    }
+    foreach ($exe in ($candidates | Select-Object -Unique)) {
+        $ver = & $exe --version 2>&1
+        if ($ver -match "Python\s+3\.(\d+)" -and [int]$Matches[1] -ge 11) {
+            return $true
+        }
+    }
+    foreach ($id in @("Python.Python.3.11", "Python.Python.3.12", "Python.Python.3.13")) {
+        winget list -e --id $id *> $null
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
+}
+
+function Test-AppleUsbDriver {
+    if (Get-Service "Apple Mobile Device Service" -ErrorAction SilentlyContinue) { return $true }
+    if (Get-AppxPackage "*AppleDevices*" -ErrorAction SilentlyContinue) { return $true }
+    if (Test-Path "$env:CommonProgramFiles\Apple\Mobile Device Support") { return $true }
+    if (Test-Path "${env:CommonProgramFiles(x86)}\Apple\Mobile Device Support") { return $true }
+    try {
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $iar = $tcp.BeginConnect("127.0.0.1", 27015, $null, $null)
+        if ($iar.AsyncWaitHandle.WaitOne(250, $false) -and $tcp.Connected) {
+            $tcp.Close()
+            return $true
+        }
+        $tcp.Close()
+    } catch {}
+    foreach ($id in @("Apple.iTunes", "9NP83LWLPZ9K")) {
+        winget list -e --id $id *> $null
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
+}
+
+function Test-ToolInstalled {
+    param(
+        [string]$CmdName,
+        [string]$WingetId,
+        [string[]]$ExtraPaths = @()
+    )
+    if ($CmdName) {
+        $cmd = Get-Command $CmdName -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -notlike "*\Microsoft\WindowsApps\*") { return $true }
+    }
+    foreach ($p in $ExtraPaths) {
+        if ($p -and (Test-Path $p)) { return $true }
+    }
+    winget list -e --id $WingetId *> $null
+    return ($LASTEXITCODE -eq 0)
+}
 
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     Write-Error "winget was not found. Install 'App Installer' from Microsoft Store and retry."
     exit 1
 }
 
-$tools = @(
-    @{ Name = "Python 3.12";          Cmd = "python"; Id = "Python.Python.3.12"; Alt = "" },
-    @{ Name = "Git for Windows";      Cmd = "git";    Id = "Git.Git";            Alt = "" },
-    @{ Name = "GitHub CLI (gh)";      Cmd = "gh";     Id = "GitHub.cli";         Alt = "" },
-    @{ Name = "Apple USB Driver";     Cmd = "";       Id = "Apple.iTunes";       Alt = "9NP83LWLPZ9K" },
-    @{ Name = "uv (Python CLI tool)"; Cmd = "uv";     Id = "astral-sh.uv";       Alt = "" }
+$checks = @(
+    @{ Name = "Python 3.11+";          Id = "Python.Python.3.12";   Installed = (Test-RealPython311Plus) },
+    @{ Name = "Git for Windows";      Id = "Git.Git";              Installed = (Test-ToolInstalled -CmdName "git" -WingetId "Git.Git" -ExtraPaths @("$env:ProgramFiles\Git\cmd\git.exe")) },
+    @{ Name = "GitHub CLI (gh)";      Id = "GitHub.cli";           Installed = (Test-ToolInstalled -CmdName "gh" -WingetId "GitHub.cli" -ExtraPaths @("$env:ProgramFiles\GitHub CLI\gh.exe")) },
+    @{ Name = "Apple USB Driver";     Id = "Apple.iTunes";         Installed = (Test-AppleUsbDriver) },
+    @{ Name = "uv (Python CLI tool)"; Id = "astral-sh.uv";         Installed = (Test-ToolInstalled -CmdName "uv" -WingetId "astral-sh.uv" -ExtraPaths @("$env:USERPROFILE\.local\bin\uv.exe")) }
 )
 
 if (-not $SkipDocker) {
-    $tools += @{ Name = "Docker Desktop (Free Apple ID)"; Cmd = "docker"; Id = "Docker.DockerDesktop"; Alt = "" }
+    $checks += @{
+        Name      = "Docker Desktop (Free Apple ID)"
+        Id        = "Docker.DockerDesktop"
+        Installed = (Test-ToolInstalled -CmdName "docker" -WingetId "Docker.DockerDesktop" -ExtraPaths @("$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"))
+    }
 }
 
-foreach ($tool in $tools) {
-    $hasCmd = $tool.Cmd -and (Get-Command $tool.Cmd -ErrorAction SilentlyContinue)
-    winget list -e --id $tool.Id *> $null
-    $hasPkg = ($LASTEXITCODE -eq 0)
-    if (-not $hasPkg -and $tool.Alt) {
-        winget list -e --id $tool.Alt *> $null
-        $hasPkg = ($LASTEXITCODE -eq 0)
-    }
-
-    if ($hasCmd -or $hasPkg) {
-        Write-Host "[SKIP] $($tool.Name) is already installed." -ForegroundColor Green
+foreach ($item in $checks) {
+    if ($item.Installed) {
+        Write-Host "[SKIP] $($item.Name) is already installed." -ForegroundColor Green
+    } elseif ($CheckOnly) {
+        Write-Host "[MISSING] $($item.Name) (would install $($item.Id))" -ForegroundColor Yellow
     } else {
-        Write-Host "[INSTALL] Installing $($tool.Name) ($($tool.Id))..." -ForegroundColor Cyan
-        winget install -e --id $tool.Id --accept-package-agreements --accept-source-agreements
+        Write-Host "[INSTALL] Installing $($item.Name) ($($item.Id))..." -ForegroundColor Cyan
+        winget install -e --id $item.Id --accept-package-agreements --accept-source-agreements
     }
 }
 
