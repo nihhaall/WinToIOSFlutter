@@ -109,6 +109,13 @@ class CodemagicBuilder:
                 "branch": branch_or_ref,
             },
         )
+        if resp.status_code in (401, 403):
+            raise GitHubBuilderError(
+                f"Failed to start Codemagic build (HTTP {resp.status_code}, appId={self.app_id!r}): {resp.text}\n"
+                "Verify that your Codemagic App ID and API token match the same Codemagic account/team.\n"
+                "Fix: Clear any stale `$env:CODEMAGIC_APP_ID` / `$env:CODEMAGIC_API_TOKEN` in PowerShell, "
+                "then run `winToIOSFlutter run` -> [4] Configure CI Provider & Keys."
+            )
         if resp.status_code >= 400:
             raise GitHubBuilderError(
                 f"Failed to start Codemagic build (HTTP {resp.status_code}): {resp.text}"

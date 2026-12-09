@@ -181,10 +181,21 @@ def init(
         and not os.environ.get("CODEMAGIC_APP_ID", "").strip()
         and sys.stdin.isatty()
     ):
+        existing_cm_id = ""
+        try:
+            proj_root = detect_flutter_project(project_dir)
+            from wintoios.config import parse_github_remote, parse_pubspec_name
+            from wintoios.github_builder.snapshot import get_origin_remote_url
+
+            detected_repo = repo or parse_github_remote(get_origin_remote_url(proj_root) or "") or ""
+            p_key = detected_repo or parse_pubspec_name(proj_root / "pubspec.yaml")
+            existing_cm_id = GlobalConfig.load().codemagic_app_ids.get(p_key, "")
+        except Exception:
+            pass
         codemagic_app_id = (
             Prompt.ask(
                 "Codemagic App ID (from Codemagic App Settings URL, or Enter to prompt per-user on run)",
-                default="",
+                default=existing_cm_id,
             ).strip()
             or None
         )
