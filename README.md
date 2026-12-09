@@ -160,6 +160,7 @@ How to minimize (or eliminate) cloud macOS build minutes:
 
 ## 6. Quick Troubleshooting
 
+- **`Virtual Machine Platform is not enabled` (Docker Desktop):** Open **PowerShell as Administrator** and run `Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform`, then **restart Windows** and reopen Docker Desktop.
 - **`failed to connect to the docker API ... docker_engine`:** Docker Desktop is not running. Launch it (`Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"`), wait until it finishes starting, then re-run `docker run ...` (or `docker start anisette`).
 - **`winToIOSFlutter` is not recognized:** Run `uv tool update-shell`, then close and reopen PowerShell (or run `$env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"`).
 - **No iOS Simulator:** Apple only ships iOS Simulator on macOS. On Windows, you need a physical iPhone/iPad over USB (use `flutter run -d windows` or `chrome` for quick non-device UI layout checks).
