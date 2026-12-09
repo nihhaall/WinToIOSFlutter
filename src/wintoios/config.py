@@ -86,6 +86,15 @@ class GlobalConfig:
     apple_id: str | None = None
     preferred_signer: str = "zsign"
     github_token_env: str = "GITHUB_TOKEN"
+    telemetry_enabled: bool = False
+    install_id: str = ""
+    telemetry_email: str | None = None
+    firebase_project_id: str = ""
+    firebase_api_key: str = ""
+    firebase_uid: str = ""
+    firebase_id_token: str = ""
+    firebase_refresh_token: str = ""
+    firebase_token_expires_at: str = ""
 
     @classmethod
     def path(cls) -> Path:
@@ -102,6 +111,15 @@ class GlobalConfig:
             apple_id=data.get("apple_id"),
             preferred_signer=data.get("preferred_signer", "zsign"),
             github_token_env=data.get("github_token_env", "GITHUB_TOKEN"),
+            telemetry_enabled=bool(data.get("telemetry_enabled", False)),
+            install_id=str(data.get("install_id", "")),
+            telemetry_email=data.get("telemetry_email"),
+            firebase_project_id=str(data.get("firebase_project_id", "")),
+            firebase_api_key=str(data.get("firebase_api_key", "")),
+            firebase_uid=str(data.get("firebase_uid", "")),
+            firebase_id_token=str(data.get("firebase_id_token", "")),
+            firebase_refresh_token=str(data.get("firebase_refresh_token", "")),
+            firebase_token_expires_at=str(data.get("firebase_token_expires_at", "")),
         )
 
     def save(self) -> Path:

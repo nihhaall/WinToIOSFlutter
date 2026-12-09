@@ -8,6 +8,7 @@ import signal
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -31,6 +32,7 @@ from wintoios.flutter_attach.custom_device import (
     register_custom_device,
     unregister_custom_device,
 )
+from wintoios.telemetry import TelemetryClient, send_telemetry_event
 
 console = Console()
 app = typer.Typer(
@@ -104,6 +106,7 @@ def doctor(
         table.add_row(chk.name, badge, detail)
 
     console.print(table)
+    send_telemetry_event("doctor", success=report.all_required_ok)
     if not report.all_required_ok:
         raise typer.Exit(1)
 
@@ -306,9 +309,11 @@ def run(
             prompt_2fa=_prompt_2fa,
         )
     except Exception as exc:
+        send_telemetry_event(f"run:{mode}", success=False)
         _err(str(exc))
         raise typer.Exit(1) from exc
 
+    send_telemetry_event(f"run:{mode}", success=(exit_code == 0))
     raise typer.Exit(exit_code)
 
 
@@ -399,6 +404,65 @@ def custom_device_cmd(
         console.print(f"Registered (`{device_id}`): {'[green]yes[/green]' if st['registered'] else '[yellow]no[/yellow]'}")
     else:
         _err(f"Unknown action `{action}`. Use register, unregister, or status.")
+        raise typer.Exit(2)
+
+
+@app.command()
+def telemetry(
+    action: str = typer.Argument(
+        "status",
+        help="Action: `on`, `off`, or `status`.",
+    ),
+    email: Optional[str] = typer.Option(
+        None,
+        "--email",
+        help="Optional contact email to include only when opting in.",
+    ),
+    project_id: Optional[str] = typer.Option(
+        None, "--project-id", help="Firebase Project ID override."
+    ),
+    api_key: Optional[str] = typer.Option(
+        None, "--api-key", help="Firebase Web API Key override."
+    ),
+) -> None:
+    """Manage opt-in anonymous Firebase telemetry (disabled by default)."""
+    act = action.strip().lower()
+    cfg = GlobalConfig.load()
+
+    if act == "on":
+        cfg.telemetry_enabled = True
+        if not cfg.install_id:
+            cfg.install_id = str(uuid.uuid4())
+        if email is not None:
+            cfg.telemetry_email = email.strip() or None
+        if project_id is not None:
+            cfg.firebase_project_id = project_id.strip()
+        if api_key is not None:
+            cfg.firebase_api_key = api_key.strip()
+        cfg.save()
+        console.print("[green]Opt-in telemetry enabled.[/green]")
+        console.print(f"  Install ID: {cfg.install_id}")
+        if cfg.telemetry_email:
+            console.print(f"  Opt-in Email: {cfg.telemetry_email}")
+        if not cfg.firebase_project_id or not cfg.firebase_api_key:
+            _warn(
+                "Firebase Project ID / Web API Key not configured yet. Pass `--project-id` and `--api-key` "
+                "(or set WINTOIOS_FIREBASE_PROJECT_ID / WINTOIOS_FIREBASE_API_KEY)."
+            )
+    elif act == "off":
+        cfg.telemetry_enabled = False
+        cfg.telemetry_email = None
+        cfg.save()
+        console.print("[yellow]Telemetry disabled.[/yellow] No usage data will be sent.")
+    elif act == "status":
+        state = "[green]enabled (opt-in)[/green]" if cfg.telemetry_enabled else "[yellow]disabled[/yellow]"
+        proj_id, _ = TelemetryClient()._resolve_firebase_target(cfg)
+        console.print(f"Telemetry: {state}")
+        console.print(f"Install ID: {cfg.install_id or '(not generated)'}")
+        console.print(f"Firebase Project: {proj_id or '(not configured)'}")
+        console.print(f"Opt-in Email: {cfg.telemetry_email or '(none)'}")
+    else:
+        _err(f"Unknown action `{action}`. Use on, off, or status.")
         raise typer.Exit(2)
 
 

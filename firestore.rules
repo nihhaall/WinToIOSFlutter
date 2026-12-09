@@ -1,0 +1,35 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each user can only read/write their own anonymous UID document.
+    // Listing all users or deleting documents is blocked.
+    match /users/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'install_id',
+          'app_version',
+          'os',
+          'provider',
+          'last_command',
+          'last_success',
+          'last_seen',
+          'opt_in_email'
+        ])
+        && request.resource.data.install_id is string
+        && request.resource.data.app_version is string
+        && request.resource.data.os is string
+        && request.resource.data.provider is string
+        && request.resource.data.last_command is string
+        && request.resource.data.last_success is bool
+        && request.resource.data.last_seen is timestamp
+        && (!('opt_in_email' in request.resource.data)
+            || request.resource.data.opt_in_email is string);
+
+      allow list, delete: if false;
+    }
+  }
+}

@@ -138,6 +138,7 @@ How to minimize (or eliminate) cloud macOS build minutes:
 | `winToIOSFlutter run --watch` | Auto Hot Reload (`r`) whenever `.dart` files change | — |
 | `winToIOSFlutter auth` | Pre-authenticate Apple ID (SRP + Anisette v3 + 2FA) | `0 min` |
 | `winToIOSFlutter custom-device register` | Enable iPhone target in VS Code / Android Studio **F5** | `0 min` |
+| `winToIOSFlutter telemetry on \| off` | Manage optional opt-in anonymous Firebase usage stats | `0 min` |
 | `winToIOSFlutter tui` / `gui` | Launch Rich terminal dashboard or Tkinter desktop UI | `0 min` |
 
 ---
@@ -151,6 +152,12 @@ How to minimize (or eliminate) cloud macOS build minutes:
 - **Free Apple ID Bundle ID taken (`9401`):** Automatically rewrites to `com.wto.<hash>.<app>` when registering the App ID and signs with `-b`.
 - **`.appex` extension errors on Free Apple ID:** Incompatible extensions are stripped cleanly with a warning (pass `--no-strip-extensions` to keep them).
 - **Double-signed filenames:** `dist/` is cleaned automatically so outputs stay `<app>-signed.ipa`.
+
+---
+
+## 7. Privacy & Optional Telemetry
+
+Telemetry is **disabled by default** (100% opt-in via `winToIOSFlutter telemetry on`, or suppress anytime with `WINTOIOS_NO_TELEMETRY=1`). When enabled, only anonymous CLI metadata (`install_id`, `app_version`, `os`, `provider`, `last_command`, `last_seen`, plus an optional `--email` only if you pass it) is written to Cloud Firestore using [firestore.rules](firestore.rules). Apple IDs, passwords, tokens, certificates, and device UDIDs are **never** collected.
 
 ---
 
