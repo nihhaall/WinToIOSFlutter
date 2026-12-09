@@ -578,12 +578,21 @@ def tui() -> None:
             except typer.Exit:
                 pass
             continue
+        if choice == "configure_ci":
+            try:
+                _interactive_configure_ci()
+            except Exception as exc:
+                _err(str(exc))
+            continue
         try:
             execute_run_pipeline(
                 mode=choice,
                 on_status=_status,
                 on_warning=_warn,
                 on_trust_prompt=_trust_prompt,
+                confirm_rebuild=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=False),
+                confirm_workflow_upload=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
+                prompt_text=lambda msg: Prompt.ask(msg),
                 prompt_password=_prompt_secret,
                 prompt_2fa=_prompt_2fa,
             )
