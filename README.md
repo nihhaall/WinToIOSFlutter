@@ -1,116 +1,152 @@
-# winToIOSFlutter
+# WinToIOSFlutter
 
-**Free, open-source Windows-to-iOS Flutter build, code-signing, installation, and live hot-reload CLI (plus TUI & lightweight GUI) — with NO Mac required.**
+**Build, sign, install, and live hot-reload Flutter apps on a physical iPhone or iPad from Windows — no Mac required.**
 
-Build your local Flutter working tree (including uncommitted changes) on free GitHub Actions `macos-latest` runners, sign the resulting unsigned Debug `.ipa` locally on Windows using either a **Free Apple ID** (SRP + Anisette v3 + 7-day dev cert) or your own **Paid `.p12` + `.mobileprovision`**, install directly onto your USB-connected iPhone/iPad via `pymobiledevice3`, and attach `flutter attach` for **Hot Reload (`r`), Hot Restart (`R`), DevTools, and `--watch` auto-reload**.
+WinToIOSFlutter compiles your local Flutter project (including uncommitted changes) on free cloud macOS runners, signs the `.ipa` on Windows using a free Apple ID or paid developer certificate, installs it over USB, and attaches **`flutter attach`** for live **Hot Reload (`r`)**, **Hot Restart (`R`)**, and auto-reload on save (**`--watch`**).
 
 ---
 
-## 5-Minute Quickstart (Beginners)
+## 1. Install Prerequisites (Windows)
 
-### 1. Install Apple USB Drivers on Windows
-Your Windows PC needs Apple's `usbmuxd` / **Apple Mobile Device Service** so `pymobiledevice3` can talk to your iPhone over USB:
-- **Option A (Recommended):** Install **iTunes for Windows** (classic desktop installer from Apple — *not* needed to stay open, it installs Apple Mobile Device Support) or install **Apple Devices** from the Microsoft Store.
-- Plug your iPhone into Windows with a data-capable USB cable, unlock the iPhone, and tap **Trust This Computer**.
+Copy the PowerShell command for each tool (official links are only listed where no `winget` package exists):
 
-### 2. Enable Developer Mode on Your iPhone (iOS 16+)
-1. Open **Settings → Privacy & Security → Developer Mode**.
-2. Toggle **Developer Mode** ON, restart your iPhone when prompted, and confirm **Turn On** after reboot.
-*(If Developer Mode isn't visible yet, plug in the iPhone and run `pymobiledevice3 amfi reveal-developer-mode`.)*
+| # | Tool | Install (PowerShell Command or Official Link) |
+| :-: | :--- | :--- |
+| **1** | **Python 3.12** *(check "Add to PATH")* | `winget install -e --id Python.Python.3.12` |
+| **2** | **Git for Windows** | `winget install -e --id Git.Git` |
+| **3** | **GitHub CLI (`gh`)** | `winget install -e --id GitHub.cli` |
+| **4** | **Apple USB Driver** *(iTunes or Apple Devices)* | `winget install -e --id Apple.iTunes` *(or `winget install -e --id 9NP83LWLPZ9K`)* |
+| **5** | **Flutter SDK** | Official installer: [docs.flutter.dev/install](https://docs.flutter.dev/install) |
+| **6** | **`zsign.exe`** *(iOS `.ipa` signer)* | Download: [zhlynn/zsign](https://github.com/zhlynn/zsign) · Fallback: [rcodesign](https://github.com/indygreg/apple-platform-rs/releases) |
+| **7** | **Docker Desktop** *(Free Apple ID only)* | `winget install -e --id Docker.DockerDesktop` |
+| **8** | **`uv`** *(Optional fast Python CLI installer)* | `winget install -e --id astral-sh.uv` |
 
-### 3. Install `winToIOSFlutter` & `zsign.exe`
-Requires **Python 3.11+**, **Flutter**, **Git**, and **GitHub CLI (`gh`)** (or `GITHUB_TOKEN`).
+<details>
+<summary>One-line PowerShell install for all <code>winget</code> tools</summary>
 
 ```powershell
-# Using uv (recommended) or pipx / pip
-uv tool install git+https://github.com/your-org/winToIOSFlutter
-# OR locally from source:
-pip install -e ".[watch]"
+winget install -e --id Python.Python.3.12; winget install -e --id Git.Git; winget install -e --id GitHub.cli; winget install -e --id Apple.iTunes; winget install -e --id Docker.DockerDesktop; winget install -e --id astral-sh.uv
 ```
 
-Place **`zsign.exe`** (Windows build from `zhlynn/zsign` or `mega6453/zsign-Windows-dadoum`) in:
-- `%LOCALAPPDATA%\winToIOSFlutter\bin\zsign.exe` (or anywhere on `PATH`).
-*(Optional fallback: `rcodesign.exe` from `indygreg/apple-codesign` is also auto-detected.)*
+</details>
 
-### 4. Set Up Signing (Free Apple ID OR Paid `.p12`)
-- **Free Apple ID (7-day certificates):**
-  Start a local **Anisette v3** server (Docker one-liner) or point `anisette_url` in `wintoios.json` to any Anisette v3 server:
-  ```powershell
-  docker run -d --name anisette -p 6969:6969 dadoum/anisette-v3-server
-  ```
-- **Paid Apple Developer Account (`.p12` + `.mobileprovision`):**
-  Pass `--signing-mode p12 --p12 path\to\cert.p12 --mobileprovision path\to\dev.mobileprovision` to `init` or `run`.
+---
 
-### 5. Run `doctor`, `init`, and `run`!
-Inside your Flutter project directory:
+## 2. One-Time Setup (Windows + iPhone)
 
+1. **Place `zsign.exe` in the WinToIOSFlutter bin folder** (or anywhere on `PATH`):
+   ```text
+   %LOCALAPPDATA%\winToIOSFlutter\bin\zsign.exe
+   ```
+   *(If using `rcodesign.exe` fallback, place it in the same folder.)*
+
+2. **Connect & Prepare Your iPhone:**
+   - Plug your iPhone into Windows via USB, unlock it, and tap **Trust This Computer**.
+   - Enable Developer Mode on iPhone (**Settings → Privacy & Security → Developer Mode → ON**), then restart when prompted.
+   *(If hidden, run `pymobiledevice3 amfi reveal-developer-mode` with the iPhone connected.)*
+
+3. **Log in to GitHub CLI:**
+   ```powershell
+   gh auth login
+   ```
+
+4. **Install `WinToIOSFlutter`:**
+   ```powershell
+   # Using uv (recommended)
+   uv tool install git+https://github.com/nihhaall/WinToIOSFlutter
+
+   # Or using pip
+   pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"
+   ```
+
+5. **Choose Your Signing Method:**
+   - **Free Apple ID (7-day cert):** Start Docker Desktop and launch the Anisette v3 container:
+     ```powershell
+     docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
+     ```
+   - **Paid Apple Developer Account:** Keep your `.p12` certificate and `.mobileprovision` file ready.
+
+---
+
+## 3. Run Your Flutter App on iPhone (5 Minutes)
+
+Open PowerShell inside your Flutter project folder (`pubspec.yaml` + `ios/`):
+
+### Step 1 — Check Everything
 ```powershell
-# 1. Verify Flutter, Git, GitHub auth, zsign, usbmuxd, Developer Mode & DDI mount
 winToIOSFlutter doctor
+```
 
-# 2. Generate wintoios.json and .github/workflows/wintoios-build.yml
-winToIOSFlutter init --patch-plist
+### Step 2 — Initialize Your Project
+```powershell
+# Free Apple ID:
+winToIOSFlutter init --patch-plist --apple-id your_email@icloud.com
 
-# 3. Commit & push the workflow file once so GitHub Actions can dispatch it
+# Paid Developer (.p12 + .mobileprovision):
+winToIOSFlutter init --patch-plist --signing-mode p12 --p12 path\to\cert.p12 --mobileprovision path\to\profile.mobileprovision
+```
+
+### Step 3 — Push Workflow Once to GitHub
+```powershell
 git add .github/workflows/wintoios-build.yml wintoios.json
-git commit -m "Add winToIOSFlutter macOS build workflow"
+git commit -m "Add winToIOSFlutter iOS build workflow"
 git push origin main
+```
 
-# 4. Build, Sign, Install, Launch & Hot Reload!
+### Step 4 — Build, Sign, Install & Hot Reload
+```powershell
 winToIOSFlutter run --rebuild --watch
 ```
 
-> **Zero-Waste CI & Budget Safety:** GitHub `macos-latest` runners use a **10x minute multiplier** (a 5-minute build consumes 50 billed minutes of GitHub Free's 2,000 min/month). Keep a **`$0` Actions budget cap** in **GitHub Settings → Billing and plans → Budgets and alerts** so overages are blocked automatically.
-> - Only editing Dart files (`lib/**`)? `winToIOSFlutter run` detects unchanged native files via `.wintoios/state.json` and automatically defaults to **`[2] Fast Run` (0 CI minutes)**.
-> - Need more macOS minutes? Set `"provider": "codemagic"` (500 real 1x macOS min/month) or `"provider": "self-hosted"` (0 billed minutes) in `wintoios.json` (or `winToIOSFlutter init --provider codemagic`).
+### Step 5 — Trust Developer Profile on iPhone (First Install Only)
+On the very first Free Apple ID install, iOS pauses launch until trusted:
+1. Open **Settings → General → VPN & Device Management** on your iPhone.
+2. Tap your Apple ID under **Developer App** → **Trust**.
+3. `winToIOSFlutter` automatically detects this and retries launching without reinstalling.
 
-### 6. Trust Your Developer Profile on iPhone (First Install Only)
-On the very first install with a Free Apple ID, iOS requires trusting your certificate:
-1. Open **Settings → General → VPN & Device Management**.
-2. Tap your Apple ID under **Developer App**, then tap **Trust**.
-3. `winToIOSFlutter` detects the first-launch pause automatically, displays this reminder, and retries launching and attaching without reinstalling!
+While running: press **`r`** (Hot Reload), **`R`** (Hot Restart), **`q`** (Quit) — or just save any `.dart` file in `lib/` when `--watch` is enabled.
 
 ---
 
-## Commands & Modes
+## 4. Zero-Waste CI & Budget Protection
 
-| Command | Purpose |
-| --- | --- |
-| `winToIOSFlutter doctor` | Verifies `flutter`, `git`, `gh`/token, `zsign`, `usbmuxd`, connected iPhone, iOS 17+ RSD tunnel readiness, Developer Mode, and auto-mounts DDI. |
-| `winToIOSFlutter init` | Creates `wintoios.json` and `.github/workflows/wintoios-build.yml`; checks `ios/Runner/Info.plist` for iOS 14+ Bonjour keys (`--patch-plist` adds them). |
-| `winToIOSFlutter run` | Opens interactive menu (`[1] Build & Run`, `[2] Fast Run`, `[3] Re-sign & Install`, `[4] Doctor`). |
-| `winToIOSFlutter run --rebuild` | Cleans `dist/`, pushes temporary snapshot (never touches `main`), builds unsigned Debug `.ipa` on `macos-latest`, signs via `zsign`, installs, launches via DVT, and attaches debugger. |
-| `winToIOSFlutter run --fast` | Skips GitHub build & install; launches already-installed app via DVT and attaches `flutter attach`. |
-| `winToIOSFlutter run --install` | Re-signs and installs the latest `dist/*-unsigned.ipa` without triggering a remote macOS build. |
-| `winToIOSFlutter run --watch` | Adds automatic hot reload (`r`) whenever `.dart` files in `lib/` change, while keeping interactive `r` / `R` / `q` active. |
-| `winToIOSFlutter auth` | Pre-authenticates Apple ID (SRP-6a + Anisette v3 + 2FA) and caches session metadata in `%LOCALAPPDATA%\winToIOSFlutter\`. |
-| `winToIOSFlutter custom-device register` | Registers your iPhone in `~/.flutter_custom_devices.json` and enables `flutter config --enable-custom-devices` for VS Code / Android Studio **F5**. |
-| `winToIOSFlutter tui` / `gui` | Launches Rich TUI or lightweight Tkinter desktop window. |
+> **GitHub Billing Tip:** `macos-latest` runners count at **10×** (a 5-minute macOS build = 50 billed minutes of GitHub Free's 2,000 min/month). Keep a **`$0` Actions spending budget cap** in **GitHub Settings → Billing and plans → Budgets and alerts** so overages are blocked automatically.
+
+- **Auto Fast-Run (`0 CI min`):** Every build stores a hash of native files (`ios/**`, `pubspec.lock`, `assets/**`, `wintoios.json`) in `.wintoios/state.json`. When only Dart code (`lib/**`) changes, `winToIOSFlutter run` defaults straight to **`[2] Fast Run`**.
+- **Quota Guard:** Running `--rebuild` with no native changes asks for confirmation first, and `%LOCALAPPDATA%\winToIOSFlutter\usage.json` warns at **75%** and **90%** monthly quota usage.
+- **Alternative Providers:**
+  - **Codemagic (500 real macOS min/mo, 1× multiplier):** [codemagic.io](https://codemagic.io/) — run `winToIOSFlutter init --provider codemagic --codemagic-app-id <APP_ID>` and set `$env:CODEMAGIC_API_TOKEN`.
+  - **Self-Hosted Mac Runner (0 billed minutes):** Set `"provider": "self-hosted"` in `wintoios.json`.
 
 ---
 
-## Architecture
+## 5. Command Cheat Sheet
 
-```text
-src/wintoios/
-├── cli/                # Typer CLI, interactive menu, and run orchestration
-├── gui/                # Optional lightweight Tkinter desktop UI
-├── github_builder/     # Isolated GIT_INDEX_FILE snapshot ref + GitHub Actions workflow API
-├── apple_auth/         # Pure-Python RFC5054 SRP-6a (s2k/s2k_fo), Anisette v3, 2FA, QH65B2 portal
-├── signer/             # RSA/CSR/PKCS12 generation, .mobileprovision parser, dist/ cleanup, zsign
-├── device_bridge/      # pymobiledevice3 doctor, DDI auto-mount, install, DVT launch, syslog, USB forward
-├── flutter_attach/     # Dart VM Service URI regex parser, 60s trust-retry, flutter attach --watch, custom-device
-└── workflow_templates/ # Packaged .github/workflows/wintoios-build.yml template
-```
-
-### How Uncommitted Local Changes Are Built Without Polluting `main`
-`github_builder/snapshot.py` copies your repository state into an isolated temporary `GIT_INDEX_FILE`, stages tracked and untracked (non-gitignored) changes while excluding `dist/`, writes a detached commit with `git write-tree` / `git commit-tree`, and pushes it to `refs/wintoios/snap-<run_id>`. Your `main` branch and local git status stay completely clean, and both the workflow's `if: always()` cleanup step and the CLI's `finally` block delete the temporary ref automatically.
+| Command | Purpose | CI Cost |
+| :--- | :--- | :-: |
+| `winToIOSFlutter doctor` | Verify tools, USB driver, Developer Mode, DDI & budget | `0 min` |
+| `winToIOSFlutter init` | Create `wintoios.json` & `.github/workflows/wintoios-build.yml` | `0 min` |
+| `winToIOSFlutter run` | Smart interactive menu (defaults to Fast Run when safe) | `Auto` |
+| `winToIOSFlutter run --rebuild` | Cloud macOS build → local sign → USB install → attach | `~30–50 billed min` |
+| `winToIOSFlutter run --fast` | Launch already-installed app & attach Hot Reload | `0 min` |
+| `winToIOSFlutter run --install` | Re-sign & install latest `dist/*-unsigned.ipa` | `0 min` |
+| `winToIOSFlutter run --watch` | Auto Hot Reload (`r`) whenever `.dart` files change | — |
+| `winToIOSFlutter auth` | Pre-authenticate Apple ID (SRP + Anisette v3 + 2FA) | `0 min` |
+| `winToIOSFlutter custom-device register` | Enable iPhone target in VS Code / Android Studio **F5** | `0 min` |
+| `winToIOSFlutter tui` / `gui` | Launch Rich terminal dashboard or Tkinter desktop UI | `0 min` |
 
 ---
 
-## Troubleshooting
+## 6. Quick Troubleshooting
 
-- **iOS 17+ DDI / DVT commands fail on Windows:** `pymobiledevice3` 4+/11+ automatically establishes a no-admin pure-Python userspace RemoteXPC/RSD tunnel over USB. Ensure your iPhone is unlocked, **Developer Mode** is enabled, and you have internet access the first time DDI is downloaded/personalized.
-- **Bundle ID fails on Free Apple ID (`resultCode 9401`):** Free accounts cannot register bundle IDs already claimed globally (like `com.example.*`). `winToIOSFlutter` automatically derives a deterministic personal ID (`com.wto.<teamhash>.<app>`), registers it, and rewrites `-b` during `zsign`.
-- **Nested `.appex` extension warnings:** Free Apple ID provisioning profiles cannot sign embedded Widgets / Share / Notification Extensions with App Groups. `winToIOSFlutter` warns clearly and strips incompatible `.appex` folders by default (`--no-strip-extensions` disables stripping).
-- **No `*-signed-signed.ipa` filenames:** `clean_dist_directory` removes stale IPAs in `dist/` and `canonical_signed_ipa_path` normalizes output to `<app>-signed.ipa`.
+- **iPhone not detected:** Run `winget install -e --id Apple.iTunes` (or `9NP83LWLPZ9K`), unlock iPhone, tap **Trust This Computer**, and run `winToIOSFlutter doctor`.
+- **Uncommitted changes:** `winToIOSFlutter` creates a temporary snapshot (`refs/wintoios/snap-*`) using an isolated git index and cleans it up automatically — `main` stays untouched.
+- **Free Apple ID Bundle ID taken (`9401`):** Automatically rewrites to `com.wto.<hash>.<app>` when registering the App ID and signs with `-b`.
+- **`.appex` extension errors on Free Apple ID:** Incompatible extensions are stripped cleanly with a warning (pass `--no-strip-extensions` to keep them).
+- **Double-signed filenames:** `dist/` is cleaned automatically so outputs stay `<app>-signed.ipa`.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
