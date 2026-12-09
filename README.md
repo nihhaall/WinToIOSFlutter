@@ -63,16 +63,23 @@ Install **Flutter SDK** manually (and restart PowerShell afterward if you add it
 4. **Install `WinToIOSFlutter`** *(in a **restarted** PowerShell window so `uv` is on `PATH`)*:
    ```powershell
    uv tool install git+https://github.com/nihhaall/WinToIOSFlutter
+   uv tool update-shell
+   $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
    ```
-   - *If `winToIOSFlutter` is not recognized afterward:* run `uv tool update-shell` and reopen PowerShell.
    - *Backup if `uv` fails:* `pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"`
 
 5. **Choose Your Signing Method:**
-   - **Free Apple ID (7-day cert):** Make sure **Docker Desktop** is open & running, then start the Anisette v3 container:
-     ```powershell
-     docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
-     ```
-     *(If Docker says the container name `anisette` already exists, run `docker start anisette`.)*
+   - **Free Apple ID (7-day cert):**
+     1. Launch **Docker Desktop** and wait ~15–30 seconds until it says **Docker Desktop is running** (accept any initial setup prompt; reboot PC once if WSL 2 asks):
+        ```powershell
+        Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
+        ```
+     2. Start the Anisette v3 container:
+        ```powershell
+        docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
+        ```
+        - *If `failed to connect to the docker API ... docker_engine`:* Docker Desktop is still starting (or closed) — open Docker Desktop, wait for the system tray icon to become ready, then retry.
+        - *If container name `anisette` already exists:* run `docker start anisette`.
    - **Paid Apple Developer Account:** Keep your `.p12` certificate and `.mobileprovision` file ready.
 
 ---
@@ -101,6 +108,7 @@ git add .github/workflows/wintoios-build.yml wintoios.json
 git commit -m "Add winToIOSFlutter iOS build workflow"
 git push origin main
 ```
+*(If your Flutter project is not on GitHub yet, create a private repo and push it in one command: `git init -b main; git add .; git commit -m "Initial commit"; gh repo create --private --source=. --remote=origin --push`.)*
 
 ### Step 4 — Build, Sign, Install & Hot Reload
 ```powershell
@@ -152,6 +160,8 @@ How to minimize (or eliminate) cloud macOS build minutes:
 
 ## 6. Quick Troubleshooting
 
+- **`failed to connect to the docker API ... docker_engine`:** Docker Desktop is not running. Launch it (`Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"`), wait until it finishes starting, then re-run `docker run ...` (or `docker start anisette`).
+- **`winToIOSFlutter` is not recognized:** Run `uv tool update-shell`, then close and reopen PowerShell (or run `$env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"`).
 - **No iOS Simulator:** Apple only ships iOS Simulator on macOS. On Windows, you need a physical iPhone/iPad over USB (use `flutter run -d windows` or `chrome` for quick non-device UI layout checks).
 - **7-day Free Apple ID expiry / Dart-only updates:** You do **not** need `--rebuild`. Run `winToIOSFlutter run --install` to locally sync Dart/assets and re-sign your cached IPA for 7 more days in **0 CI minutes**, or `--fast` while within the 7-day window.
 - **iPhone not detected:** Run `winget install -e --id Apple.iTunes` (or `9NP83LWLPZ9K`), unlock iPhone, tap **Trust This Computer**, and run `winToIOSFlutter doctor`.
