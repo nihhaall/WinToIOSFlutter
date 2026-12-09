@@ -38,7 +38,7 @@ from wintoios.github_builder.budget import (
     record_build_usage,
 )
 from wintoios.github_builder.codemagic import CodemagicBuilder
-from wintoios.github_builder.snapshot import get_origin_remote_url
+from wintoios.github_builder.snapshot import get_origin_default_branch, get_origin_remote_url
 from wintoios.signer.bundle_patch import (
     BundlePatchError,
     build_local_flutter_bundle,
@@ -51,7 +51,11 @@ from wintoios.signer.zsign import (
     inspect_ipa,
     sign_ipa,
 )
-from wintoios.workflow_templates import write_codemagic_file, write_workflow_file
+from wintoios.workflow_templates import (
+    load_workflow_template,
+    write_codemagic_file,
+    write_workflow_file,
+)
 
 
 @dataclass(slots=True)
@@ -122,7 +126,7 @@ def initialize_project(
     start_dir: Path | None = None,
     *,
     github_repo: str | None = None,
-    default_branch: str = "main",
+    default_branch: str | None = None,
     provider: str = "github",
     codemagic_app_id: str | None = None,
     signing_mode: str = "apple_id",
@@ -143,12 +147,14 @@ def initialize_project(
         if origin_url:
             detected_repo = parse_github_remote(origin_url) or ""
 
+    resolved_branch = default_branch or get_origin_default_branch(project_root) or "main"
+
     global_cfg = GlobalConfig.load()
     cfg = ProjectConfig(
         project_name=project_name,
         bundle_id=bundle_id,
         github_repo=detected_repo,
-        default_branch=default_branch,
+        default_branch=resolved_branch,
         provider=provider,
         codemagic_app_id=codemagic_app_id,
         signing_mode=signing_mode,
@@ -334,6 +340,7 @@ def execute_run_pipeline(
     on_trust_prompt: Callable[[str], None] | None = None,
     on_auto_reload: Callable[[Path], None] | None = None,
     confirm_rebuild: Callable[[str], bool] | None = None,
+    confirm_workflow_upload: Callable[[str], bool] | None = None,
     prompt_password: Callable[[str], str] | None = None,
     prompt_2fa: Callable[[], str] | None = None,
 ) -> int:
@@ -429,6 +436,13 @@ def execute_run_pipeline(
                 )
         else:
             runner_label = "self-hosted" if cfg.provider == "self-hosted" else "macos-latest"
+            local_workflow_file = root / ".github" / "workflows" / cfg.workflow_file
+            workflow_content = (
+                local_workflow_file.read_text(encoding="utf-8")
+                if local_workflow_file.is_file()
+                else load_workflow_template()
+            )
+            upload_confirm_cb = confirm_workflow_upload or ((lambda _msg: True) if yes else None)
             with GitHubActionsBuilder(
                 cfg.github_repo,
                 token=token_for_quota,
@@ -441,8 +455,16 @@ def execute_run_pipeline(
                     flutter_channel=cfg.flutter_channel,
                     app_name=cfg.project_name,
                     runner_label=runner_label,
+                    workflow_content=workflow_content,
+                    confirm_workflow_upload=upload_confirm_cb,
                     on_status=lambda _stage, msg: on_status(msg) if on_status else None,
                 )
+                if (
+                    build_res.resolved_default_branch
+                    and build_res.resolved_default_branch != cfg.default_branch
+                ):
+                    cfg.default_branch = build_res.resolved_default_branch
+                    cfg.save(root)
 
         elapsed = time.monotonic() - build_start
         raw_min, billed_min = record_build_usage(

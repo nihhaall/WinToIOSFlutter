@@ -348,3 +348,97 @@ def test_pipeline_fast_and_install_modes(tmp_path: Path, monkeypatch) -> None:
     assert rc_install == 0
     assert events == ["ddi:UDID-99", "install:demo_app-signed.ipa", "attach:com.acme.demo:first=True"]
 
+
+def test_trigger_with_bootstrap_uploads_workflow_on_404_and_retries(monkeypatch) -> None:
+    from wintoios.github_builder.actions import GitHubActionsBuilder, WorkflowNotFoundError
+
+    monkeypatch.setattr("wintoios.github_builder.actions.time.sleep", lambda _s: None)
+
+    uploaded = False
+    dispatch_attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal uploaded, dispatch_attempts
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/dispatches"):
+            dispatch_attempts += 1
+            if not uploaded:
+                return httpx.Response(404, json={"message": "Not Found"})
+            return httpx.Response(204)
+        if request.method == "GET" and path == "/repos/org/app":
+            return httpx.Response(200, json={"default_branch": "main"})
+        if request.method == "GET" and path.endswith("/contents/.github/workflows/wintoios-build.yml"):
+            return httpx.Response(404)
+        if request.method == "PUT" and path.endswith("/contents/.github/workflows/wintoios-build.yml"):
+            uploaded = True
+            return httpx.Response(201, json={"content": {"name": "wintoios-build.yml"}})
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GitHubActionsBuilder("org/app", token="ghp_test", http_client=client)
+
+    # Declining upload raises WorkflowNotFoundError with manual git fix
+    try:
+        builder._trigger_with_bootstrap(
+            snapshot_ref="refs/wintoios/snap-1",
+            run_id="run-1",
+            flutter_channel="stable",
+            app_name="Runner",
+            runner_label="macos-latest",
+            workflow_content="name: test\n",
+            confirm_workflow_upload=lambda _msg: False,
+            on_status=None,
+        )
+        assert False, "Expected WorkflowNotFoundError when user declines"
+    except WorkflowNotFoundError as exc:
+        assert "git add .github/workflows/wintoios-build.yml" in str(exc)
+
+    # Accepting upload creates the workflow file on GitHub and retries dispatch
+    dispatch_attempts = 0
+    builder._trigger_with_bootstrap(
+        snapshot_ref="refs/wintoios/snap-1",
+        run_id="run-1",
+        flutter_channel="stable",
+        app_name="Runner",
+        runner_label="macos-latest",
+        workflow_content="name: test\n",
+        confirm_workflow_upload=lambda _msg: True,
+        on_status=None,
+    )
+    assert uploaded is True
+    assert dispatch_attempts == 2
+
+
+def test_trigger_with_bootstrap_switches_to_remote_default_branch() -> None:
+    from wintoios.github_builder.actions import GitHubActionsBuilder
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/dispatches"):
+            body = json.loads(request.content.decode("utf-8"))
+            if body.get("ref") == "master":
+                return httpx.Response(204)
+            return httpx.Response(404)
+        if request.method == "GET" and path == "/repos/org/app":
+            return httpx.Response(200, json={"default_branch": "master"})
+        if request.method == "GET" and path.endswith("/contents/.github/workflows/wintoios-build.yml"):
+            if request.url.params.get("ref") == "master":
+                return httpx.Response(200, json={"sha": "abc123"})
+            return httpx.Response(404)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = GitHubActionsBuilder("org/app", token="ghp_test", default_branch="main", http_client=client)
+    builder._trigger_with_bootstrap(
+        snapshot_ref="refs/wintoios/snap-2",
+        run_id="run-2",
+        flutter_channel="stable",
+        app_name="Runner",
+        runner_label="macos-latest",
+        workflow_content=None,
+        confirm_workflow_upload=None,
+        on_status=None,
+    )
+    assert builder.default_branch == "master"
+
+

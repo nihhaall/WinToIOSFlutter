@@ -136,7 +136,9 @@ def doctor(
 def init(
     project_dir: Optional[Path] = typer.Option(None, "--project", "-p", help="Flutter project root."),
     repo: Optional[str] = typer.Option(None, "--repo", help="GitHub repo slug (owner/repo)."),
-    branch: str = typer.Option("main", "--branch", help="Default GitHub branch hosting workflow."),
+    branch: Optional[str] = typer.Option(
+        None, "--branch", help="Default GitHub branch hosting workflow (auto-detected, fallback `main`)."
+    ),
     provider: str = typer.Option(
         "github",
         "--provider",
@@ -210,8 +212,8 @@ def init(
         )
     )
     console.print(
-        "\nNext: Commit & push `.github/workflows/wintoios-build.yml` to your GitHub default branch once, "
-        "then run `winToIOSFlutter run`."
+        f"\nNext: Run `winToIOSFlutter run` (it will offer to upload `.github/workflows/wintoios-build.yml` "
+        f"to `{res.config.default_branch}` on GitHub automatically if needed), or commit & push it yourself."
     )
 
 
@@ -326,6 +328,7 @@ def run(
             on_trust_prompt=_trust_prompt,
             on_auto_reload=lambda p: _status(f"Detected change in {p.name}; triggering hot reload..."),
             confirm_rebuild=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=False),
+            confirm_workflow_upload=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
             prompt_password=_prompt_secret,
             prompt_2fa=_prompt_2fa,
         )

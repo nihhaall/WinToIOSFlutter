@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import os
 import subprocess
@@ -31,12 +32,17 @@ class GitHubBuilderError(RuntimeError):
     """Raised when triggering, polling, or downloading a GitHub Actions build fails."""
 
 
+class WorkflowNotFoundError(GitHubBuilderError):
+    """Raised when the workflow file is missing or not dispatchable on the target branch."""
+
+
 @dataclass(slots=True)
 class BuildArtifactResult:
     run_id: str
     workflow_run_id: int
     html_url: str
     unsigned_ipa_path: Path
+    resolved_default_branch: str | None = None
 
 
 def resolve_github_token() -> str:
@@ -129,11 +135,14 @@ class GitHubActionsBuilder:
         }
         resp = self._client.post(url, json=payload, headers=self._headers())
         if resp.status_code in (404, 422):
-            raise GitHubBuilderError(
+            raise WorkflowNotFoundError(
                 f"GitHub workflow `{self.workflow_file}` was not found or cannot be dispatched on "
                 f"branch `{self.default_branch}` in `{self.repo}` (HTTP {resp.status_code}).\n"
-                f"Commit and push `.github/workflows/{self.workflow_file}` to `{self.default_branch}` once, "
-                "then retry."
+                f"GitHub Actions requires `.github/workflows/{self.workflow_file}` to be committed on "
+                f"`{self.default_branch}` once before it can be triggered.\n"
+                f"Fix: git add .github/workflows/{self.workflow_file} && "
+                f"git commit -m \"Add winToIOSFlutter build workflow\" && "
+                f"git push origin {self.default_branch}"
             )
         if resp.status_code >= 400:
             raise GitHubBuilderError(
@@ -290,6 +299,152 @@ class GitHubActionsBuilder:
         except httpx.HTTPError:
             return False
 
+    def get_remote_default_branch(self) -> str | None:
+        """Query GitHub API for the repository's actual default branch."""
+        url = f"{self.api_base}/repos/{self.repo}"
+        try:
+            resp = self._client.get(url, headers=self._headers())
+            if resp.status_code == 200:
+                branch = resp.json().get("default_branch")
+                return str(branch) if branch else None
+        except httpx.HTTPError:
+            pass
+        return None
+
+    def _get_workflow_file_sha(self, branch: str) -> str | None:
+        url = (
+            f"{self.api_base}/repos/{self.repo}/contents/"
+            f".github/workflows/{self.workflow_file}"
+        )
+        resp = self._client.get(url, params={"ref": branch}, headers=self._headers())
+        if resp.status_code == 200:
+            sha = resp.json().get("sha")
+            return str(sha) if sha else None
+        return None
+
+    def workflow_exists_on_branch(self, branch: str | None = None) -> bool:
+        """Return True if `.github/workflows/<workflow_file>` exists on `branch` on GitHub."""
+        target_branch = branch or self.default_branch
+        try:
+            return self._get_workflow_file_sha(target_branch) is not None
+        except httpx.HTTPError:
+            return False
+
+    def upload_workflow_file(self, content: str, *, branch: str | None = None) -> None:
+        """Create or update `.github/workflows/<workflow_file>` on `branch` via GitHub Contents API."""
+        target_branch = branch or self.default_branch
+        url = (
+            f"{self.api_base}/repos/{self.repo}/contents/"
+            f".github/workflows/{self.workflow_file}"
+        )
+        payload: dict[str, Any] = {
+            "message": f"chore: add {self.workflow_file} for winToIOSFlutter",
+            "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+            "branch": target_branch,
+        }
+        existing_sha = self._get_workflow_file_sha(target_branch)
+        if existing_sha:
+            payload["sha"] = existing_sha
+
+        resp = self._client.put(url, json=payload, headers=self._headers())
+        if resp.status_code >= 400:
+            detail = resp.text
+            scope_hint = ""
+            if "workflow" in detail.lower() or resp.status_code in (403, 404):
+                scope_hint = (
+                    "\nNote: Uploading `.github/workflows/*` via API requires the `workflow` token scope "
+                    "(run `gh auth refresh -s workflow`), or push it manually with:\n"
+                    f"  git add .github/workflows/{self.workflow_file} && "
+                    f"git commit -m \"Add winToIOSFlutter build workflow\" && "
+                    f"git push origin {target_branch}"
+                )
+            raise GitHubBuilderError(
+                f"Failed to upload `.github/workflows/{self.workflow_file}` to `{target_branch}` "
+                f"(HTTP {resp.status_code}): {detail}{scope_hint}"
+            )
+
+    def _trigger_with_bootstrap(
+        self,
+        *,
+        snapshot_ref: str,
+        run_id: str,
+        flutter_channel: str,
+        app_name: str,
+        runner_label: str,
+        workflow_content: str | None,
+        confirm_workflow_upload: Callable[[str], bool] | None,
+        on_status: Callable[[str, str], None] | None,
+    ) -> None:
+        try:
+            self.trigger_workflow(
+                snapshot_ref=snapshot_ref,
+                run_id=run_id,
+                flutter_channel=flutter_channel,
+                app_name=app_name,
+                runner_label=runner_label,
+            )
+            return
+        except WorkflowNotFoundError as exc:
+            remote_default = self.get_remote_default_branch()
+            if (
+                remote_default
+                and remote_default != self.default_branch
+                and self.workflow_exists_on_branch(remote_default)
+            ):
+                if on_status:
+                    on_status(
+                        "dispatch",
+                        f"Detected GitHub default branch `{remote_default}` (was `{self.default_branch}`); retrying...",
+                    )
+                self.default_branch = remote_default
+                self.trigger_workflow(
+                    snapshot_ref=snapshot_ref,
+                    run_id=run_id,
+                    flutter_channel=flutter_channel,
+                    app_name=app_name,
+                    runner_label=runner_label,
+                )
+                return
+
+            if workflow_content is None or confirm_workflow_upload is None:
+                raise exc
+
+            target_branch = remote_default or self.default_branch
+            prompt_msg = (
+                f"`.github/workflows/{self.workflow_file}` is not on `{target_branch}` in `{self.repo}` yet "
+                "(GitHub Actions requires it once on the default branch).\n"
+                f"Upload `.github/workflows/{self.workflow_file}` to `{target_branch}` on GitHub now and continue?"
+            )
+            if not confirm_workflow_upload(prompt_msg):
+                raise exc
+
+            if on_status:
+                on_status(
+                    "dispatch",
+                    f"Uploading `.github/workflows/{self.workflow_file}` to `{target_branch}`...",
+                )
+            self.upload_workflow_file(workflow_content, branch=target_branch)
+            self.default_branch = target_branch
+
+            # GitHub Actions can take 1-2 seconds to register a newly committed workflow file.
+            last_err: WorkflowNotFoundError | None = None
+            for attempt in range(4):
+                if attempt > 0:
+                    time.sleep(2.0)
+                try:
+                    self.trigger_workflow(
+                        snapshot_ref=snapshot_ref,
+                        run_id=run_id,
+                        flutter_channel=flutter_channel,
+                        app_name=app_name,
+                        runner_label=runner_label,
+                    )
+                    return
+                except WorkflowNotFoundError as retry_exc:
+                    last_err = retry_exc
+            if last_err is not None:
+                raise last_err
+
     def build_remote_ipa(
         self,
         project_root: Path,
@@ -298,6 +453,8 @@ class GitHubActionsBuilder:
         flutter_channel: str = "stable",
         app_name: str = "Runner",
         runner_label: str = "macos-latest",
+        workflow_content: str | None = None,
+        confirm_workflow_upload: Callable[[str], bool] | None = None,
         on_status: Callable[[str, str], None] | None = None,
     ) -> BuildArtifactResult:
         """Full snapshot -> trigger -> wait -> download -> cleanup pipeline."""
@@ -312,12 +469,15 @@ class GitHubActionsBuilder:
             dispatched_at = datetime.now(timezone.utc)
             if on_status:
                 on_status("dispatch", f"Triggering {self.workflow_file} on {runner_label}...")
-            self.trigger_workflow(
+            self._trigger_with_bootstrap(
                 snapshot_ref=snapshot.ref_name,
                 run_id=run_id,
                 flutter_channel=flutter_channel,
                 app_name=app_name,
                 runner_label=runner_label,
+                workflow_content=workflow_content,
+                confirm_workflow_upload=confirm_workflow_upload,
+                on_status=on_status,
             )
 
             run_obj = self.find_dispatched_run(run_id=run_id, dispatched_after=dispatched_at)
@@ -336,6 +496,7 @@ class GitHubActionsBuilder:
                 workflow_run_id=wf_run_id,
                 html_url=html_url,
                 unsigned_ipa_path=unsigned_ipa,
+                resolved_default_branch=self.default_branch,
             )
         finally:
             if snapshot is not None:

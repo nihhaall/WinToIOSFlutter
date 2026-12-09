@@ -53,6 +53,18 @@ def get_origin_remote_url(project_root: Path, remote: str = "origin") -> str | N
     return proc.stdout.strip() or None
 
 
+def get_origin_default_branch(project_root: Path, remote: str = "origin") -> str | None:
+    """Return the local cached default branch for `remote` (e.g. `main` or `master`), if known."""
+    proc = _run_git(["symbolic-ref", f"refs/remotes/{remote}/HEAD"], cwd=project_root, check=False)
+    if proc.returncode != 0:
+        return None
+    ref = proc.stdout.strip()
+    prefix = f"refs/remotes/{remote}/"
+    if ref.startswith(prefix):
+        return ref[len(prefix) :] or None
+    return None
+
+
 def create_ephemeral_snapshot(
     project_root: Path,
     run_id: str,
