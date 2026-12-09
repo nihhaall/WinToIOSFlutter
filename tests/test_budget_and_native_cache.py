@@ -281,3 +281,42 @@ def test_configure_ci_provider_saves_per_user_keys(tmp_path: Path, monkeypatch) 
     assert (proj / "codemagic.yaml").is_file()
     assert resolve_codemagic_app_id(updated.codemagic_app_id, project_key="acme/app") == "6b193a86"
     assert resolve_codemagic_token() == "cm-secret-tok"
+
+
+def test_codemagic_failure_reports_failed_step_logs_and_url() -> None:
+    from wintoios.github_builder.actions import GitHubBuilderError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/builds/b-fail":
+            return httpx.Response(
+                200,
+                json={
+                    "build": {
+                        "status": "failed",
+                        "message": "Step failed",
+                        "buildActions": [
+                            {"name": "Fetch Dart dependencies", "status": "finished"},
+                            {
+                                "name": "Install CocoaPods",
+                                "status": "failed",
+                                "message": "pod install exited 1",
+                                "logUrl": "https://api.codemagic.io/logs/step2.log",
+                            },
+                        ],
+                    }
+                },
+            )
+        if request.url.path == "/logs/step2.log":
+            return httpx.Response(200, text="Analyzing dependencies\n[!] CocoaPods could not find compatible versions\n")
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    builder = CodemagicBuilder("cm123", token="cm-tok", http_client=client)
+    try:
+        builder.wait_for_build("b-fail", poll_interval=0.01)
+        assert False, "Expected GitHubBuilderError on failed Codemagic build"
+    except GitHubBuilderError as exc:
+        msg = str(exc)
+        assert "Install CocoaPods" in msg
+        assert "CocoaPods could not find compatible versions" in msg
+        assert "https://codemagic.io/app/cm123/build/b-fail" in msg

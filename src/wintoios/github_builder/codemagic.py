@@ -118,6 +118,62 @@ class CodemagicBuilder:
             raise GitHubBuilderError("Codemagic response did not contain `buildId`.")
         return str(build_id)
 
+    def _format_failure_details(
+        self,
+        build_id: str,
+        status: str,
+        data: dict[str, Any],
+        build: dict[str, Any],
+    ) -> str:
+        build_url = f"https://codemagic.io/app/{self.app_id}/build/{build_id}"
+        lines = [f"Codemagic build {build_id} ended with status={status!r}."]
+
+        top_msg = str(build.get("message") or data.get("message") or "").strip()
+        if top_msg:
+            lines.append(f"Message: {top_msg}")
+
+        actions = build.get("buildActions") or data.get("buildActions") or []
+        if not actions:
+            try:
+                act_resp = self._client.get(
+                    f"{self.api_base}/builds/{build_id}/actions",
+                    headers=self._headers(),
+                )
+                if act_resp.status_code == 200:
+                    act_json = act_resp.json()
+                    if isinstance(act_json, list):
+                        actions = act_json
+                    elif isinstance(act_json, dict):
+                        actions = act_json.get("buildActions") or act_json.get("actions") or []
+            except httpx.HTTPError:
+                actions = []
+
+        failed_action = next(
+            (
+                a
+                for a in actions
+                if isinstance(a, dict) and str(a.get("status") or "").lower() in {"failed", "error", "timed_out"}
+            ),
+            None,
+        )
+        if failed_action:
+            step_name = str(failed_action.get("name") or "unknown step")
+            step_msg = str(failed_action.get("message") or "").strip()
+            lines.append(f"Failed step: {step_name}" + (f" — {step_msg}" if step_msg else ""))
+            log_url = str(failed_action.get("logUrl") or "").strip()
+            if log_url:
+                try:
+                    log_resp = self._client.get(log_url, headers={"x-auth-token": self.token})
+                    if log_resp.status_code == 200 and log_resp.text.strip():
+                        tail = [ln for ln in log_resp.text.splitlines() if ln.strip()][-20:]
+                        if tail:
+                            lines.append("Last log lines:\n" + "\n".join(f"  {ln}" for ln in tail))
+                except httpx.HTTPError:
+                    pass
+
+        lines.append(f"Inspect logs: {build_url}")
+        return "\n".join(lines)
+
     def wait_for_build(
         self,
         build_id: str,
@@ -127,22 +183,34 @@ class CodemagicBuilder:
         poll_interval: float = 6.0,
     ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout_seconds
-        last_status = ""
+        last_key = ""
         while time.monotonic() < deadline:
             resp = self._client.get(f"{self.api_base}/builds/{build_id}", headers=self._headers())
             resp.raise_for_status()
             data = resp.json()
             build = data.get("build") or data
             status = str(build.get("status") or "unknown").lower()
-            if on_status and status != last_status:
-                on_status(status, f"Codemagic build {build_id}: {status}")
-                last_status = status
+
+            active_step = ""
+            for action in build.get("buildActions") or data.get("buildActions") or []:
+                if isinstance(action, dict) and str(action.get("status") or "").lower() == "building":
+                    active_step = str(action.get("name") or "").strip()
+                    break
+
+            state_key = f"{status}:{active_step}"
+            if on_status and state_key != last_key:
+                msg = f"Codemagic build {build_id}: {status}" + (f" ({active_step})" if active_step else "")
+                on_status(status, msg)
+                last_key = state_key
             if status in {"finished", "succeeded"}:
                 return build
             if status in {"failed", "canceled", "cancelled", "timeout"}:
-                raise GitHubBuilderError(f"Codemagic build {build_id} ended with status={status!r}.")
+                raise GitHubBuilderError(self._format_failure_details(build_id, status, data, build))
             time.sleep(poll_interval)
-        raise GitHubBuilderError(f"Codemagic build {build_id} timed out.")
+        raise GitHubBuilderError(
+            f"Codemagic build {build_id} timed out.\n"
+            f"Inspect logs: https://codemagic.io/app/{self.app_id}/build/{build_id}"
+        )
 
     def download_unsigned_ipa(self, build_data: dict[str, Any], dist_dir: Path, app_name: str) -> Path:
         artefacts = build_data.get("artefacts") or []
@@ -186,8 +254,9 @@ class CodemagicBuilder:
             push_snapshot(project_root, snapshot)
 
             build_id = self.trigger_build(f"_wintoios-cm-{run_id}")
+            build_url = f"https://codemagic.io/app/{self.app_id}/build/{build_id}"
             if on_status:
-                on_status("running", f"Codemagic build started: {build_id}")
+                on_status("running", f"Codemagic build started: {build_url}")
             build_data = self.wait_for_build(build_id, on_status=on_status)
 
             if on_status:

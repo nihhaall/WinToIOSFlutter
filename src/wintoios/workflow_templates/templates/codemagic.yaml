@@ -14,19 +14,33 @@ workflows:
         - ~/Library/Caches/CocoaPods
         - build/ios
     scripts:
+      - name: Verify Flutter iOS project layout
+        script: |
+          if [ ! -f "pubspec.yaml" ] || [ ! -d "ios" ]; then
+            echo "Snapshot is missing pubspec.yaml or ios/ directory."
+            exit 1
+          fi
       - name: Fetch Dart dependencies
         script: flutter pub get
       - name: Install CocoaPods
         script: |
           if [ -f "ios/Podfile" ]; then
-            cd ios && pod install
+            cd ios && (pod install || pod install --repo-update)
           fi
       - name: Build unsigned iOS Debug app (arm64)
         script: ARCHS=arm64 ONLY_ACTIVE_ARCH=YES flutter build ios --debug --no-codesign
       - name: Package unsigned IPA
         script: |
+          APP_BUNDLE="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            APP_BUNDLE="$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          fi
+          if [ -z "$APP_BUNDLE" ] || [ ! -d "$APP_BUNDLE" ]; then
+            echo "No .app bundle produced under build/ios/iphoneos/"
+            exit 1
+          fi
           mkdir -p build/ipa_stage/Payload dist
-          ditto build/ios/iphoneos/Runner.app build/ipa_stage/Payload/Runner.app
+          ditto "$APP_BUNDLE" "build/ipa_stage/Payload/$(basename "$APP_BUNDLE")"
           (cd build/ipa_stage && zip -qry --symlinks "$CM_BUILD_DIR/dist/Runner-unsigned.ipa" Payload)
     artifacts:
       - dist/*-unsigned.ipa
