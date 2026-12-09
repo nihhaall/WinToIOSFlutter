@@ -15,27 +15,25 @@ WinToIOSFlutter compiles your local Flutter project (including uncommitted chang
 - A **physical iPhone / iPad** with a data-capable USB cable.
 - A **GitHub account** (free) + either a **Free Apple ID** or Paid Apple Developer account.
 
-### Automatic Install (Skips Tools You Already Have)
-Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **iTunes** *(only for the background Apple USB driver — you never need to open iTunes)*, **`uv`**, **Docker Desktop**, and **`rcodesign.exe`** *(automatic iOS `.ipa` signer)*, skipping any tool already installed on your PC:
+### Step 1 — Run Automatic Installer
+Run this in PowerShell from **any folder** (no repo clone needed) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **iTunes + Apple Mobile Device Service** *(the background USB driver for your iPhone — you never need to open iTunes)*, **`uv`**, **Docker Desktop**, and **`rcodesign.exe`** *(automatic iOS `.ipa` signer)*:
 
 ```powershell
 irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | iex
 ```
 
-*(If you already cloned the repo, you can run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead, or add `-SkipDocker` if using a paid `.p12`.)*
+*(If you already cloned the repo, run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead, or add `-SkipDocker` if using a paid `.p12`.)*
 
-> **During install:** Windows will show **Administrator (UAC) prompts** for iTunes, Visual C++ Redistributable, and Docker Desktop — click **Yes** to allow them.
+> **During install:**
+> - Click **Yes** on Windows **Administrator (UAC)** prompts.
+> - When the **iTunes** installer window opens, click through **Next → Install → Finish** (this registers **Apple Mobile Device Service**).
 
-### After `setup.ps1` Finishes (Important!)
-1. **Close and reopen PowerShell** (restart your shell) so `PATH` updates take effect and `gh`, `uv`, `docker`, and `winToIOSFlutter` are recognized.
-2. **If Docker Desktop asks to reboot Windows** (or enable WSL 2), restart your PC and launch **Docker Desktop** once before running Docker commands.
+### Step 2 — Install Flutter SDK (Manual)
+Download and install **Flutter SDK** from [docs.flutter.dev/install](https://docs.flutter.dev/install) and add `<flutter>\bin` to your Windows `PATH`.
 
-### Manual Download (No `winget` Installer)
-Install **Flutter SDK** manually (and restart PowerShell afterward if you add it to `PATH`):
-
-| Tool | What It's For | Official Download |
-| :--- | :--- | :--- |
-| **Flutter SDK** | Builds & hot-reloads your app | [docs.flutter.dev/install](https://docs.flutter.dev/install) |
+### Step 3 — Restart Now (Important!)
+- **Restart PowerShell (Required):** Close PowerShell and open a **new** PowerShell window so `PATH` changes take effect (`gh`, `uv`, `docker`, and `flutter` are recognized).
+- **Restart Windows PC (If Prompted):** Reboot Windows if the **iTunes** or **Docker Desktop / WSL 2** installer asked for a restart.
 
 *(Optional: `setup.ps1` auto-installs `rcodesign.exe`; if you prefer `zsign.exe`, place it at `$env:LOCALAPPDATA\winToIOSFlutter\bin\zsign.exe`.)*
 
@@ -43,43 +41,66 @@ Install **Flutter SDK** manually (and restart PowerShell afterward if you add it
 
 ## 2. One-Time Setup (Windows + iPhone)
 
-1. **Verify IPA signer** (`setup.ps1` installs `rcodesign.exe` automatically; verify it works in PowerShell):
+Run these commands in your **restarted** PowerShell window:
+
+1. **Verify IPA Signer (`rcodesign.exe`):**
    ```powershell
    & "$env:LOCALAPPDATA\winToIOSFlutter\bin\rcodesign.exe" --version
    ```
 
-2. **Connect & Prepare Your iPhone:**
-   - Plug your iPhone into Windows via USB, unlock it, and tap **Trust This Computer**.
-   - Enable Developer Mode on iPhone (**Settings → Privacy & Security → Developer Mode → ON**), then restart when prompted.
-   *(If hidden, run `pymobiledevice3 amfi reveal-developer-mode` with the iPhone connected.)*
+2. **Verify Apple USB Driver (`Apple Mobile Device Service`):**
+   ```powershell
+   Get-Service "Apple Mobile Device Service"
+   ```
+   - Status should be **`Running`**.
+   - *If `Cannot find any service with service name 'Apple Mobile Device Service'`:* run these commands to replace a partial iTunes install with Apple's full standalone installer, click through the wizard, then **restart Windows** if prompted:
+     ```powershell
+     winget uninstall -e --id Apple.iTunes --silent
+     Invoke-WebRequest -Uri "https://www.apple.com/itunes/download/win64" -OutFile "$env:TEMP\iTunes64Setup.exe" -UseBasicParsing
+     Start-Process -FilePath "$env:TEMP\iTunes64Setup.exe" -Wait
+     ```
+   - *If Status is `Stopped`:* run `Start-Service "Apple Mobile Device Service"` in **PowerShell as Administrator** (or **restart Windows**).
 
-3. **Log in to GitHub CLI:**
+3. **Connect & Prepare Your iPhone:**
+   - Plug your iPhone into Windows via USB, unlock it, and tap **Trust This Computer**.
+   - Enable Developer Mode on iPhone (**Settings → Privacy & Security → Developer Mode → ON**).
+   - **Restart your iPhone** when iOS prompts, then unlock it and tap **Turn On** after reboot.
+   *(If Developer Mode is hidden, run `pymobiledevice3 amfi reveal-developer-mode` with the iPhone connected.)*
+
+4. **Log in to GitHub CLI:**
    ```powershell
    gh auth login
    ```
    Press **Enter** through the prompts: `GitHub.com` → `HTTPS` → `Yes` → `Login with a web browser`, then authorize in your browser.
    *(Backup if `gh` isn't working: set `$env:GITHUB_TOKEN = "your_github_personal_access_token"` in PowerShell.)*
 
-4. **Install `WinToIOSFlutter`** *(in a **restarted** PowerShell window so `uv` is on `PATH`)*:
+5. **Install `WinToIOSFlutter`:**
    ```powershell
    uv tool install git+https://github.com/nihhaall/WinToIOSFlutter
    uv tool update-shell
    $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
    ```
-   - *Backup if `uv` fails:* `pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"`
+   *(If you open a new PowerShell window later, `winToIOSFlutter` will already be on `PATH`. Backup if `uv` fails: `pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"`)*
 
-5. **Choose Your Signing Method:**
+6. **Choose Your Signing Method:**
    - **Free Apple ID (7-day cert):**
-     1. Launch **Docker Desktop** and wait ~15–30 seconds until it says **Docker Desktop is running** (accept any initial setup prompt; reboot PC once if WSL 2 asks):
+     1. Launch **Docker Desktop** and wait ~15–30 seconds until the bottom-left status is running (accept any initial setup prompt):
         ```powershell
         Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
         ```
+        - **If Docker Desktop shows `Virtual Machine Platform is not enabled` (or WSL is missing):**
+          Open **PowerShell as Administrator** and run:
+          ```powershell
+          Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform
+          wsl.exe --install
+          ```
+          **→ Restart Windows now** (*restarting only Docker Desktop is not enough*). After signing back in, run `Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"` again and wait for the engine to start.
      2. Pull the image (shows download progress) and start the Anisette v3 container:
         ```powershell
         docker pull dadoum/anisette-v3-server:latest
         docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
         ```
-        - *If `failed to connect to the docker API ... docker_engine`:* Docker Desktop is still starting (or closed) — open Docker Desktop, wait for the system tray icon to become ready, then retry.
+        - *If `failed to connect to the docker API ... docker_engine`:* Docker Desktop is still starting (or closed) — wait until the bottom-left icon shows running, then retry.
         - *If container name `anisette` already exists:* run `docker start anisette`.
    - **Paid Apple Developer Account:** Keep your `.p12` certificate and `.mobileprovision` file ready.
 
@@ -161,12 +182,13 @@ How to minimize (or eliminate) cloud macOS build minutes:
 
 ## 6. Quick Troubleshooting
 
-- **`Virtual Machine Platform is not enabled` (Docker Desktop):** Open **PowerShell as Administrator** and run `Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform`, then **restart Windows** and reopen Docker Desktop.
+- **`Virtual Machine Platform is not enabled` / WSL missing (Docker Desktop):** Open **PowerShell as Administrator**, run `Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform` and `wsl.exe --install`, then **restart Windows** (*restarting only Docker Desktop is not enough*) and reopen Docker Desktop.
 - **`failed to connect to the docker API ... docker_engine`:** Docker Desktop is not running. Launch it (`Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"`), wait until it finishes starting, then re-run `docker run ...` (or `docker start anisette`).
-- **`winToIOSFlutter` is not recognized:** Run `uv tool update-shell`, then close and reopen PowerShell (or run `$env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"`).
+- **`usbmuxd is unreachable` / `Apple Mobile Device Service` missing (even though iTunes is installed):** A silent `winget install Apple.iTunes` skips `AppleMobileDeviceSupport64.msi`. Run the 3 commands in **Section 2, Step 2** to replace it with Apple's full standalone installer (`https://www.apple.com/itunes/download/win64`), **restart Windows** if prompted, then re-run `winToIOSFlutter doctor`.
+- **`winToIOSFlutter` is not recognized:** Run `uv tool update-shell`, then **restart PowerShell** (close and reopen) — or run `$env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"` in the current window.
 - **No iOS Simulator:** Apple only ships iOS Simulator on macOS. On Windows, you need a physical iPhone/iPad over USB (use `flutter run -d windows` or `chrome` for quick non-device UI layout checks).
 - **7-day Free Apple ID expiry / Dart-only updates:** You do **not** need `--rebuild`. Run `winToIOSFlutter run --install` to locally sync Dart/assets and re-sign your cached IPA for 7 more days in **0 CI minutes**, or `--fast` while within the 7-day window.
-- **iPhone not detected:** Run `winget install -e --id Apple.iTunes` (or `9NP83LWLPZ9K`), unlock iPhone, tap **Trust This Computer**, and run `winToIOSFlutter doctor`.
+- **iPhone not detected:** Ensure **Apple Mobile Device Service** is running (`Get-Service "Apple Mobile Device Service"` — if missing, follow **Section 2, Step 2** and **restart Windows** if prompted), unlock iPhone, tap **Trust This Computer**, and run `winToIOSFlutter doctor`.
 - **Uncommitted changes:** `winToIOSFlutter` creates a temporary snapshot (`refs/wintoios/snap-*`) using an isolated git index and cleans it up automatically — `main` stays untouched.
 - **Free Apple ID Bundle ID taken (`9401`):** Automatically rewrites to `com.wto.<hash>.<app>` when registering the App ID and signs with `-b`.
 - **`.appex` extension errors on Free Apple ID:** Incompatible extensions are stripped cleanly with a warning (pass `--no-strip-extensions` to keep them).

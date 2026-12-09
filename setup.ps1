@@ -52,10 +52,8 @@ function Test-AppleUsbDriver {
         }
         $tcp.Close()
     } catch {}
-    foreach ($id in @("Apple.iTunes", "9NP83LWLPZ9K")) {
-        winget list -e --id $id *> $null
-        if ($LASTEXITCODE -eq 0) { return $true }
-    }
+    winget list -e --id "9NP83LWLPZ9K" *> $null
+    if ($LASTEXITCODE -eq 0) { return $true }
     return $false
 }
 
@@ -104,7 +102,32 @@ foreach ($item in $checks) {
         Write-Host "[MISSING] $($item.Name) (would install $($item.Id))" -ForegroundColor Yellow
     } else {
         Write-Host "[INSTALL] Installing $($item.Name) ($($item.Id))..." -ForegroundColor Cyan
-        winget install -e --id $item.Id --accept-package-agreements --accept-source-agreements
+        if ($item.Id -eq "Apple.iTunes") {
+            # winget's default iTunes install skips AppleMobileDeviceSupport64.msi;
+            # remove any broken iTunes-only install and run Apple's standalone installer interactively.
+            winget list -e --id $item.Id *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "[INFO] Removing iTunes install that lacks Apple Mobile Device Service..." -ForegroundColor Yellow
+                winget uninstall -e --id $item.Id --silent *> $null
+            }
+            $itunesExe = Join-Path $env:TEMP "iTunes64Setup.exe"
+            try {
+                Write-Host "[INFO] Downloading official Apple iTunes installer (includes Apple Mobile Device Service)..." -ForegroundColor Cyan
+                Invoke-WebRequest -Uri "https://www.apple.com/itunes/download/win64" -OutFile $itunesExe -UseBasicParsing
+                Write-Host "[INFO] Complete the iTunes installer wizard, then close iTunes if it opens." -ForegroundColor Cyan
+                Start-Process -FilePath $itunesExe -Wait
+            } catch {
+                Write-Warning "Direct iTunes download failed ($_); falling back to winget interactive install..."
+                winget install -e --id $item.Id --interactive --force --accept-package-agreements --accept-source-agreements
+            } finally {
+                Remove-Item $itunesExe -Force -ErrorAction SilentlyContinue
+            }
+            if (-not (Test-AppleUsbDriver)) {
+                Write-Warning "Apple Mobile Device Service is still missing. Run https://www.apple.com/itunes/download/win64 manually, then restart Windows if prompted."
+            }
+        } else {
+            winget install -e --id $item.Id --accept-package-agreements --accept-source-agreements
+        }
     }
 }
 
@@ -147,4 +170,8 @@ if (Get-Command flutter -ErrorAction SilentlyContinue) {
 }
 
 Write-Host ""
-Write-Host "Done! Restart PowerShell if PATH changed, then run: winToIOSFlutter doctor" -ForegroundColor Cyan
+Write-Host "Restart checklist:" -ForegroundColor Yellow
+Write-Host "  - Restart PowerShell (close and reopen) so PATH changes take effect." -ForegroundColor Gray
+Write-Host "  - Restart Windows if Docker Desktop / WSL / Virtual Machine Platform or Apple USB Driver prompts for a reboot." -ForegroundColor Gray
+Write-Host ""
+Write-Host "Next: run 'winToIOSFlutter doctor' in a restarted PowerShell window." -ForegroundColor Cyan
