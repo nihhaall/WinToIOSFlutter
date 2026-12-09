@@ -55,11 +55,13 @@ def check_usbmux_details() -> tuple[bool, str, str]:
         return True, "usbmuxd socket is reachable.", ""
     except Exception as exc:
         if os.name == "nt":
+            itunes_exe = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "iTunes", "iTunes.exe")
+            uninstall_line = "  winget uninstall -e --id Apple.iTunes --interactive\n" if os.path.exists(itunes_exe) else ""
             return (
                 False,
                 f"Apple Mobile Device Service is missing ({exc}).",
                 "Install classic Apple Mobile Device Service (run in PowerShell):\n"
-                "  winget uninstall -e --id Apple.iTunes --silent\n"
+                f"{uninstall_line}"
                 "  Invoke-WebRequest -Uri \"https://www.apple.com/itunes/download/win64\" -OutFile \"$env:TEMP\\iTunes64Setup.exe\" -UseBasicParsing\n"
                 "  Start-Process -FilePath \"$env:TEMP\\iTunes64Setup.exe\" -Wait\n"
                 "Click through the wizard, then restart Windows if prompted.",

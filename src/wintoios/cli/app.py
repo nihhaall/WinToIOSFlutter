@@ -107,28 +107,23 @@ def doctor(
     console.print(table)
 
     if failed_checks:
-        fix_lines: list[str] = []
+        console.print()
+        console.rule("[bold yellow]How to Fix & Pass[/bold yellow]", style="yellow")
         for idx, chk in enumerate(failed_checks, start=1):
             hint = chk.fix_hint or chk.summary
-            fix_lines.append(f"[bold red]{idx}. {chk.name}[/bold red]")
+            console.print(f"[bold red]{idx}. {chk.name}[/bold red]")
             for raw_line in hint.splitlines():
                 stripped = raw_line.strip()
                 is_cmd = raw_line.startswith("  ") or stripped.startswith(
                     ("winget ", "Invoke-WebRequest ", "Start-Process ", "Start-Service ", "gh ", "pymobiledevice3 ")
                 )
                 if is_cmd:
-                    fix_lines.append(f"     [cyan]{stripped}[/cyan]")
+                    console.print(f"[cyan]{stripped}[/cyan]", soft_wrap=True)
                 else:
-                    fix_lines.append(f"   {stripped}")
-            fix_lines.append("")
-        fix_lines.append("[dim]Then re-run:[/dim] [bold cyan]winToIOSFlutter doctor[/bold cyan]")
-        console.print(
-            Panel(
-                "\n".join(fix_lines),
-                title="[bold yellow]How to Fix & Pass[/bold yellow]",
-                border_style="yellow",
-            )
-        )
+                    console.print(f"   {stripped}")
+            console.print()
+        console.print("[dim]Then re-run:[/dim] [bold cyan]winToIOSFlutter doctor[/bold cyan]")
+        console.rule(style="yellow")
     else:
         console.print("[bold green]All checks passed! Ready to run: winToIOSFlutter init / run[/bold green]")
 

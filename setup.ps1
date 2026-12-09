@@ -107,8 +107,8 @@ foreach ($item in $checks) {
             # remove any broken iTunes-only install and run Apple's standalone installer interactively.
             winget list -e --id $item.Id *> $null
             if ($LASTEXITCODE -eq 0) {
-                Write-Host "[INFO] Removing iTunes install that lacks Apple Mobile Device Service..." -ForegroundColor Yellow
-                winget uninstall -e --id $item.Id --silent *> $null
+                Write-Host "[INFO] Removing iTunes install that lacks Apple Mobile Device Service (accept UAC prompt if shown)..." -ForegroundColor Yellow
+                winget uninstall -e --id $item.Id --interactive *> $null
             }
             $itunesExe = Join-Path $env:TEMP "iTunes64Setup.exe"
             try {

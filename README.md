@@ -55,7 +55,7 @@ Run these commands in your **restarted** PowerShell window:
    - Status should be **`Running`**.
    - *If `Cannot find any service with service name 'Apple Mobile Device Service'`:* run these commands to replace a partial iTunes install with Apple's full standalone installer, click through the wizard, then **restart Windows** if prompted:
      ```powershell
-     winget uninstall -e --id Apple.iTunes --silent
+     winget uninstall -e --id Apple.iTunes --interactive
      Invoke-WebRequest -Uri "https://www.apple.com/itunes/download/win64" -OutFile "$env:TEMP\iTunes64Setup.exe" -UseBasicParsing
      Start-Process -FilePath "$env:TEMP\iTunes64Setup.exe" -Wait
      ```
