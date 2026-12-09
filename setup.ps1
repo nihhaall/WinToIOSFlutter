@@ -113,7 +113,18 @@ foreach ($item in $checks) {
             $itunesExe = Join-Path $env:TEMP "iTunes64Setup.exe"
             try {
                 Write-Host "[INFO] Downloading official Apple iTunes installer (includes Apple Mobile Device Service)..." -ForegroundColor Cyan
-                Invoke-WebRequest -Uri "https://www.apple.com/itunes/download/win64" -OutFile $itunesExe -UseBasicParsing
+                if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+                    curl.exe -L -o $itunesExe "https://www.apple.com/itunes/download/win64"
+                    if ($LASTEXITCODE -ne 0) { throw "curl.exe exited with $LASTEXITCODE" }
+                } else {
+                    $prevProgress = $ProgressPreference
+                    $ProgressPreference = "SilentlyContinue"
+                    try {
+                        Invoke-WebRequest -Uri "https://www.apple.com/itunes/download/win64" -OutFile $itunesExe -UseBasicParsing
+                    } finally {
+                        $ProgressPreference = $prevProgress
+                    }
+                }
                 Write-Host "[INFO] Complete the iTunes installer wizard, then close iTunes if it opens." -ForegroundColor Cyan
                 Start-Process -FilePath $itunesExe -Wait
             } catch {

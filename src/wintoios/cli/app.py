@@ -115,7 +115,7 @@ def doctor(
             for raw_line in hint.splitlines():
                 stripped = raw_line.strip()
                 is_cmd = raw_line.startswith("  ") or stripped.startswith(
-                    ("winget ", "Invoke-WebRequest ", "Start-Process ", "Start-Service ", "gh ", "pymobiledevice3 ")
+                    ("winget ", "curl.exe ", "Invoke-WebRequest ", "Start-Process ", "Start-Service ", "gh ", "pymobiledevice3 ")
                 )
                 if is_cmd:
                     console.print(f"[cyan]{stripped}[/cyan]", soft_wrap=True)

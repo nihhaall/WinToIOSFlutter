@@ -62,7 +62,7 @@ def check_usbmux_details() -> tuple[bool, str, str]:
                 f"Apple Mobile Device Service is missing ({exc}).",
                 "Install classic Apple Mobile Device Service (run in PowerShell):\n"
                 f"{uninstall_line}"
-                "  Invoke-WebRequest -Uri \"https://www.apple.com/itunes/download/win64\" -OutFile \"$env:TEMP\\iTunes64Setup.exe\" -UseBasicParsing\n"
+                "  curl.exe -L -o \"$env:TEMP\\iTunes64Setup.exe\" \"https://www.apple.com/itunes/download/win64\"\n"
                 "  Start-Process -FilePath \"$env:TEMP\\iTunes64Setup.exe\" -Wait\n"
                 "Click through the wizard, then restart Windows if prompted.",
             )
