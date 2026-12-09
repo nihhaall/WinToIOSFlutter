@@ -11,11 +11,13 @@ WinToIOSFlutter compiles your local Flutter project (including uncommitted chang
 ## 1. Install Prerequisites (Windows)
 
 ### Automatic Install (Skips Tools You Already Have)
-Run [setup.ps1](setup.ps1) in PowerShell to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **Apple iTunes/Devices USB driver**, **`uv`**, and **Docker Desktop** *(pass `-SkipDocker` if using a paid `.p12`)* — any tool already installed on your PC is skipped automatically:
+Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **Apple iTunes/Devices USB driver**, **`uv`**, and **Docker Desktop**, automatically skipping any tool already installed on your PC:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
+irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | iex
 ```
+
+*(If you already cloned the repo, you can run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead, or add `-SkipDocker` if using a paid `.p12`.)*
 
 ### Manual Downloads (No `winget` Installer)
 Install these two manually:
