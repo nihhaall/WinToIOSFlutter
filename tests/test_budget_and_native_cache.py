@@ -236,3 +236,24 @@ def test_codemagic_builder_and_init_budget_guidance(tmp_path: Path) -> None:
     bdata = builder.wait_for_build(bid, poll_interval=0.01)
     ipa = builder.download_unsigned_ipa(bdata, proj / "dist", "budget_app")
     assert ipa.read_bytes() == b"CM_IPA_BYTES"
+
+
+def test_per_user_codemagic_app_id_resolution(tmp_path: Path, monkeypatch) -> None:
+    from wintoios.config import GlobalConfig
+    from wintoios.github_builder.codemagic import resolve_codemagic_app_id
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("CODEMAGIC_APP_ID", raising=False)
+
+    # 1. Falls back to project config value when env & GlobalConfig are empty
+    assert resolve_codemagic_app_id("cfg-id", project_key="org/repo") == "cfg-id"
+
+    # 2. Per-user GlobalConfig overrides wintoios.json
+    gcfg = GlobalConfig()
+    gcfg.codemagic_app_ids["org/repo"] = "user-global-id"
+    gcfg.save()
+    assert resolve_codemagic_app_id("cfg-id", project_key="org/repo") == "user-global-id"
+
+    # 3. CODEMAGIC_APP_ID env var overrides everything
+    monkeypatch.setenv("CODEMAGIC_APP_ID", "env-id")
+    assert resolve_codemagic_app_id("cfg-id", project_key="org/repo") == "env-id"

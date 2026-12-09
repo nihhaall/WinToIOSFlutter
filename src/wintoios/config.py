@@ -95,6 +95,7 @@ class GlobalConfig:
     firebase_id_token: str = ""
     firebase_refresh_token: str = ""
     firebase_token_expires_at: str = ""
+    codemagic_app_ids: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def path(cls) -> Path:
@@ -120,6 +121,11 @@ class GlobalConfig:
             firebase_id_token=str(data.get("firebase_id_token", "")),
             firebase_refresh_token=str(data.get("firebase_refresh_token", "")),
             firebase_token_expires_at=str(data.get("firebase_token_expires_at", "")),
+            codemagic_app_ids={
+                str(k): str(v)
+                for k, v in (data.get("codemagic_app_ids") or {}).items()
+                if k and v
+            },
         )
 
     def save(self) -> Path:

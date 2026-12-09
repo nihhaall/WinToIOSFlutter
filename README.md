@@ -156,7 +156,17 @@ How to minimize (or eliminate) cloud macOS build minutes:
 - **7-day expiry OR Dart + Asset edits (`lib/**`, `assets/**`) — `0 CI min`:** Run `winToIOSFlutter run --install`. It runs `flutter build bundle` locally on Windows (~2s), updates `kernel_blob.bin` and assets inside your cached `dist/*-unsigned.ipa`, and re-signs for another 7 days via `zsign` — **no macOS cloud rebuild required!**
 - **Auto Fast-Run:** Every build hashes native files (`ios/**`, `pubspec.lock`, `assets/**`, `wintoios.json`) in `.wintoios/state.json`. When only Dart code changed, `winToIOSFlutter run` defaults straight to **`[2] Fast Run`**, and `--rebuild` asks before burning CI minutes.
 - **Alternative CI Providers:**
-  - **Codemagic (500 real macOS min/mo, 1× multiplier):** [codemagic.io](https://codemagic.io/) — ~125 builds/mo free (`winToIOSFlutter init --provider codemagic --codemagic-app-id <APP_ID>` + `$env:CODEMAGIC_API_TOKEN`).
+  - **Codemagic (500 real macOS min/mo, 1× multiplier — great for private company repos):** [codemagic.io](https://codemagic.io/) — ~125 builds/mo free without touching your company's GitHub Actions quota.
+    1. Add your Flutter repository on [codemagic.io](https://codemagic.io/) and copy your **App ID** (from App Settings / URL) and **API Token** (User settings → Integrations → Codemagic API).
+    2. Initialize Codemagic in your Flutter project (it prompts for your Codemagic App ID, or press Enter to configure per-user):
+       ```powershell
+       winToIOSFlutter init --provider codemagic
+       ```
+    3. Set your API token (or enter it when `winToIOSFlutter run` prompts):
+       ```powershell
+       $env:CODEMAGIC_API_TOKEN = "your_codemagic_api_token"
+       ```
+    4. **Per-user / Team App ID:** Every developer can use their own Codemagic account by setting `$env:CODEMAGIC_APP_ID = "their_app_id"` — or by leaving `"codemagic_app_id": null` in `wintoios.json`, in which case `winToIOSFlutter run` asks each developer once and saves their App ID locally in `%LOCALAPPDATA%\winToIOSFlutter\config.json`.
   - **Public GitHub Repo (`0 billed min`):** Public repositories have unlimited standard GitHub Actions runners *(only use for open-source apps — never commit secrets or private code to a public repo)*.
   - **Self-Hosted Mac Runner (`0 billed min`):** Set `"provider": "self-hosted"` in `wintoios.json`.
 

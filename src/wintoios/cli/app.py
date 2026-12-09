@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import getpass
+import os
 import signal
 import sys
 import tempfile
@@ -169,6 +170,20 @@ def init(
     ),
 ) -> None:
     """Initialize `wintoios.json` and `.github/workflows/wintoios-build.yml`."""
+    if (
+        provider == "codemagic"
+        and codemagic_app_id is None
+        and not os.environ.get("CODEMAGIC_APP_ID", "").strip()
+        and sys.stdin.isatty()
+    ):
+        codemagic_app_id = (
+            Prompt.ask(
+                "Codemagic App ID (from Codemagic App Settings URL, or Enter to prompt per-user on run)",
+                default="",
+            ).strip()
+            or None
+        )
+
     try:
         res = initialize_project(
             project_dir,
@@ -211,10 +226,17 @@ def init(
             border_style="yellow",
         )
     )
-    console.print(
-        f"\nNext: Run `winToIOSFlutter run` (it will offer to upload `.github/workflows/wintoios-build.yml` "
-        f"to `{res.config.default_branch}` on GitHub automatically if needed), or commit & push it yourself."
-    )
+    if res.config.provider == "codemagic":
+        console.print(
+            "\nNext: Set `$env:CODEMAGIC_API_TOKEN` (or enter it when prompted) and run `winToIOSFlutter run`.\n"
+            "Tip: Each developer can use their own Codemagic account via `$env:CODEMAGIC_APP_ID` "
+            "(or leave `codemagic_app_id` null in wintoios.json to save it per-user locally)."
+        )
+    else:
+        console.print(
+            f"\nNext: Run `winToIOSFlutter run` (it will offer to upload `.github/workflows/wintoios-build.yml` "
+            f"to `{res.config.default_branch}` on GitHub automatically if needed), or commit & push it yourself."
+        )
 
 
 def _interactive_run_menu(project_dir: Path | None = None, udid: str | None = None) -> str:
@@ -329,6 +351,7 @@ def run(
             on_auto_reload=lambda p: _status(f"Detected change in {p.name}; triggering hot reload..."),
             confirm_rebuild=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=False),
             confirm_workflow_upload=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
+            prompt_text=lambda msg: Prompt.ask(msg),
             prompt_password=_prompt_secret,
             prompt_2fa=_prompt_2fa,
         )

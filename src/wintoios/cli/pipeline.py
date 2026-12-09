@@ -37,7 +37,11 @@ from wintoios.github_builder.budget import (
     preflight_quota_check,
     record_build_usage,
 )
-from wintoios.github_builder.codemagic import CodemagicBuilder
+from wintoios.github_builder.codemagic import (
+    CodemagicBuilder,
+    resolve_codemagic_app_id,
+    resolve_codemagic_token,
+)
 from wintoios.github_builder.snapshot import get_origin_default_branch, get_origin_remote_url
 from wintoios.signer.bundle_patch import (
     BundlePatchError,
@@ -150,13 +154,19 @@ def initialize_project(
     resolved_branch = default_branch or get_origin_default_branch(project_root) or "main"
 
     global_cfg = GlobalConfig.load()
+    project_key = detected_repo or project_name
+    effective_cm_app_id = codemagic_app_id or os.environ.get("CODEMAGIC_APP_ID", "").strip() or None
+    if provider == "codemagic" and effective_cm_app_id:
+        global_cfg.codemagic_app_ids[project_key] = effective_cm_app_id
+        global_cfg.save()
+
     cfg = ProjectConfig(
         project_name=project_name,
         bundle_id=bundle_id,
         github_repo=detected_repo,
         default_branch=resolved_branch,
         provider=provider,
-        codemagic_app_id=codemagic_app_id,
+        codemagic_app_id=effective_cm_app_id,
         signing_mode=signing_mode,
         apple_id=apple_id or global_cfg.apple_id,
         anisette_url=anisette_url or global_cfg.anisette_url or DEFAULT_ANISETTE_URL,
@@ -341,6 +351,7 @@ def execute_run_pipeline(
     on_auto_reload: Callable[[Path], None] | None = None,
     confirm_rebuild: Callable[[str], bool] | None = None,
     confirm_workflow_upload: Callable[[str], bool] | None = None,
+    prompt_text: Callable[[str], str] | None = None,
     prompt_password: Callable[[str], str] | None = None,
     prompt_2fa: Callable[[], str] | None = None,
 ) -> int:
@@ -424,9 +435,36 @@ def execute_run_pipeline(
         build_start = time.monotonic()
 
         if cfg.provider == "codemagic":
+            project_key = cfg.github_repo or cfg.project_name
+            try:
+                cm_app_id = resolve_codemagic_app_id(cfg.codemagic_app_id, project_key=project_key)
+            except Exception:
+                if prompt_text is None:
+                    raise
+                entered_id = prompt_text(
+                    "Enter your Codemagic App ID (saved locally for your user): "
+                ).strip()
+                if not entered_id:
+                    raise
+                cm_app_id = entered_id
+                gcfg = GlobalConfig.load()
+                gcfg.codemagic_app_ids[project_key] = cm_app_id
+                gcfg.save()
+
+            try:
+                cm_token = resolve_codemagic_token()
+            except Exception:
+                if prompt_password is None:
+                    raise
+                entered_token = prompt_password("Enter your Codemagic API token: ").strip()
+                if not entered_token:
+                    raise
+                cm_token = entered_token
+
             with CodemagicBuilder(
-                cfg.codemagic_app_id or "",
+                cm_app_id,
                 workflow_id=cfg.codemagic_workflow_id,
+                token=cm_token,
             ) as cm_builder:
                 build_res = cm_builder.build_remote_ipa(
                     root,

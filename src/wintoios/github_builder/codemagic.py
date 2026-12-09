@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 
+from wintoios.config import GlobalConfig
 from wintoios.github_builder.actions import BuildArtifactResult, GitHubBuilderError
 from wintoios.github_builder.snapshot import (
     SnapshotRef,
@@ -33,6 +34,27 @@ def resolve_codemagic_token() -> str:
     return token
 
 
+def resolve_codemagic_app_id(
+    cfg_app_id: str | None = None,
+    *,
+    project_key: str | None = None,
+) -> str:
+    """Resolve Codemagic App ID: `CODEMAGIC_APP_ID` env -> per-user GlobalConfig -> `wintoios.json`."""
+    env_id = os.environ.get("CODEMAGIC_APP_ID", "").strip()
+    if env_id:
+        return env_id
+    if project_key:
+        global_id = GlobalConfig.load().codemagic_app_ids.get(project_key, "").strip()
+        if global_id:
+            return global_id
+    if cfg_app_id and cfg_app_id.strip():
+        return cfg_app_id.strip()
+    raise GitHubBuilderError(
+        "Codemagic App ID is not configured. Set `CODEMAGIC_APP_ID` env var, "
+        "run `winToIOSFlutter init --provider codemagic`, or set `codemagic_app_id` in wintoios.json."
+    )
+
+
 class CodemagicBuilder:
     """Dispatches `codemagic.yaml` builds on temporary snapshot refs and downloads `.ipa`."""
 
@@ -47,7 +69,8 @@ class CodemagicBuilder:
     ) -> None:
         if not app_id:
             raise GitHubBuilderError(
-                "`codemagic_app_id` must be set in wintoios.json when `provider` is `codemagic`."
+                "Codemagic App ID is not configured. Set `CODEMAGIC_APP_ID` env var or "
+                "`codemagic_app_id` in wintoios.json."
             )
         self.app_id = app_id
         self.workflow_id = workflow_id
