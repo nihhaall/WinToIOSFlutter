@@ -108,19 +108,42 @@ foreach ($item in $checks) {
     }
 }
 
+$binDir = Join-Path $env:LOCALAPPDATA "winToIOSFlutter\bin"
+$zsignLocal = Join-Path $binDir "zsign.exe"
+$rcodesignLocal = Join-Path $binDir "rcodesign.exe"
+if ((Test-Path $zsignLocal) -or (Get-Command zsign -ErrorAction SilentlyContinue)) {
+    Write-Host "[SKIP] zsign is already installed." -ForegroundColor Green
+} elseif ((Test-Path $rcodesignLocal) -or (Get-Command rcodesign -ErrorAction SilentlyContinue)) {
+    Write-Host "[SKIP] rcodesign is already installed." -ForegroundColor Green
+} elseif ($CheckOnly) {
+    Write-Host "[MISSING] IPA Signer (would download rcodesign.exe to $rcodesignLocal)" -ForegroundColor Yellow
+} else {
+    Write-Host "[INSTALL] Downloading rcodesign.exe (Apple code signer)..." -ForegroundColor Cyan
+    try {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/indygreg/apple-platform-rs/releases/latest" -Headers @{ "User-Agent" = "winToIOSFlutter-setup" }
+        $asset = $rel.assets | Where-Object { $_.name -like "*x86_64-pc-windows-msvc.zip" } | Select-Object -First 1
+        if (-not $asset) { throw "Windows release asset not found." }
+        $tmpZip = Join-Path $env:TEMP $asset.name
+        $tmpDir = Join-Path $env:TEMP ("rcodesign_" + [guid]::NewGuid().ToString("N"))
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmpZip -UseBasicParsing
+        Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
+        $exe = Get-ChildItem -Path $tmpDir -Recurse -Filter "rcodesign.exe" | Select-Object -First 1
+        if (-not $exe) { throw "rcodesign.exe not found inside archive." }
+        New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+        Copy-Item -Path $exe.FullName -Destination $rcodesignLocal -Force
+        Remove-Item $tmpZip, $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "[OK] Installed rcodesign.exe to $rcodesignLocal" -ForegroundColor Green
+    } catch {
+        Write-Warning "Auto-download of rcodesign.exe failed: $_. Download zsign.exe from https://github.com/zhlynn/zsign and place at $zsignLocal"
+    }
+}
+
 Write-Host ""
 Write-Host "Manual tool checks:" -ForegroundColor Yellow
 if (Get-Command flutter -ErrorAction SilentlyContinue) {
     Write-Host "  [OK] Flutter SDK found on PATH." -ForegroundColor Green
 } else {
     Write-Host "  [MISSING] Flutter SDK -> Download from https://docs.flutter.dev/install" -ForegroundColor Red
-}
-
-$zsignLocal = Join-Path $env:LOCALAPPDATA "winToIOSFlutter\bin\zsign.exe"
-if ((Test-Path $zsignLocal) -or (Get-Command zsign -ErrorAction SilentlyContinue)) {
-    Write-Host "  [OK] zsign found." -ForegroundColor Green
-} else {
-    Write-Host "  [MISSING] zsign.exe -> Download from https://github.com/zhlynn/zsign and place at $zsignLocal" -ForegroundColor Red
 }
 
 Write-Host ""

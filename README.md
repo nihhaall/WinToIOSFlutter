@@ -16,7 +16,7 @@ WinToIOSFlutter compiles your local Flutter project (including uncommitted chang
 - A **GitHub account** (free) + either a **Free Apple ID** or Paid Apple Developer account.
 
 ### Automatic Install (Skips Tools You Already Have)
-Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **iTunes** *(only for the background Apple USB driver — you never need to open iTunes)*, **`uv`**, and **Docker Desktop**, automatically skipping any tool already installed on your PC:
+Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **iTunes** *(only for the background Apple USB driver — you never need to open iTunes)*, **`uv`**, **Docker Desktop**, and **`rcodesign.exe`** *(automatic iOS `.ipa` signer)*, skipping any tool already installed on your PC:
 
 ```powershell
 irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | iex
@@ -30,13 +30,14 @@ irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | 
 1. **Close and reopen PowerShell** (restart your shell) so `PATH` updates take effect and `gh`, `uv`, `docker`, and `winToIOSFlutter` are recognized.
 2. **If Docker Desktop asks to reboot Windows** (or enable WSL 2), restart your PC and launch **Docker Desktop** once before running Docker commands.
 
-### Manual Downloads (No `winget` Installer)
-Install these two manually (and restart PowerShell afterward if you add them to `PATH`):
+### Manual Download (No `winget` Installer)
+Install **Flutter SDK** manually (and restart PowerShell afterward if you add it to `PATH`):
 
 | Tool | What It's For | Official Download |
 | :--- | :--- | :--- |
 | **Flutter SDK** | Builds & hot-reloads your app | [docs.flutter.dev/install](https://docs.flutter.dev/install) |
-| **`zsign.exe`** *(or `rcodesign.exe`)* | Signs iOS `.ipa` files on Windows | [zhlynn/zsign](https://github.com/zhlynn/zsign) · Fallback: [rcodesign](https://github.com/indygreg/apple-platform-rs/releases) |
+
+*(Optional: `setup.ps1` auto-installs `rcodesign.exe`; if you prefer `zsign.exe`, place it at `%LOCALAPPDATA%\winToIOSFlutter\bin\zsign.exe`.)*
 
 ---
 
