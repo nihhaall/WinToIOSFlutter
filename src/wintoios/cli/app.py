@@ -22,7 +22,12 @@ from rich.table import Table
 from wintoios import __version__
 from wintoios.apple_auth.anisette import AnisetteClient
 from wintoios.apple_auth.gsa import AppleGSAClient
-from wintoios.cli.pipeline import execute_run_pipeline, initialize_project, inspect_run_readiness
+from wintoios.cli.pipeline import (
+    configure_ci_provider,
+    execute_run_pipeline,
+    initialize_project,
+    inspect_run_readiness,
+)
 from wintoios.config import DEFAULT_ANISETTE_URL, GlobalConfig, ProjectConfig, detect_flutter_project
 from wintoios.device_bridge.bridge import DeviceBridge, PortForwarder
 from wintoios.device_bridge.doctor import run_doctor
@@ -259,15 +264,54 @@ def _interactive_run_menu(project_dir: Path | None = None, udid: str | None = No
             "  [cyan][1][/cyan] Build & Run (Remote macOS snapshot -> Sign -> Install -> Debug)\n"
             "  [cyan][2][/cyan] Fast Run - Skip Build & Install (0 CI min; launch installed app & attach)\n"
             "  [cyan][3][/cyan] Re-sign & Install Existing IPA (Use latest dist/*-unsigned.ipa)\n"
-            "  [cyan][4][/cyan] Doctor (Check tools & connected iPhone)\n"
-            "  [cyan][5][/cyan] Quit"
+            "  [cyan][4][/cyan] Configure CI Provider & Keys (GitHub / Codemagic App ID & API Token)\n"
+            "  [cyan][5][/cyan] Doctor (Check tools & connected iPhone)\n"
+            "  [cyan][6][/cyan] Quit"
             f"{hint_banner}",
             title="winToIOSFlutter",
             border_style="cyan",
         )
     )
-    choice = Prompt.ask("Choice", choices=["1", "2", "3", "4", "5"], default=default_choice)
-    return {"1": "rebuild", "2": "fast", "3": "install", "4": "doctor", "5": "quit"}[choice]
+    choice = Prompt.ask("Choice", choices=["1", "2", "3", "4", "5", "6"], default=default_choice)
+    return {
+        "1": "rebuild",
+        "2": "fast",
+        "3": "install",
+        "4": "configure_ci",
+        "5": "doctor",
+        "6": "quit",
+    }[choice]
+
+
+def _interactive_configure_ci(project_dir: Path | None = None) -> None:
+    root = detect_flutter_project(project_dir)
+    cfg = ProjectConfig.load(root)
+    gcfg = GlobalConfig.load()
+    project_key = cfg.github_repo or cfg.project_name
+
+    provider = Prompt.ask(
+        "CI Provider",
+        choices=["github", "codemagic", "self-hosted"],
+        default=cfg.provider,
+    )
+    cm_app_id: str | None = None
+    cm_token: str | None = None
+    if provider == "codemagic":
+        existing_id = gcfg.codemagic_app_ids.get(project_key) or cfg.codemagic_app_id or ""
+        cm_app_id = Prompt.ask(
+            "Codemagic App ID (saved per-user locally)",
+            default=existing_id,
+        ).strip() or None
+        token_hint = " (leave blank to keep existing)" if gcfg.codemagic_api_token else ""
+        cm_token = _prompt_secret(f"Codemagic API Token{token_hint}: ").strip() or None
+
+    updated = configure_ci_provider(
+        root,
+        provider=provider,
+        codemagic_app_id=cm_app_id,
+        codemagic_api_token=cm_token,
+    )
+    _status(f"CI provider set to `{updated.provider}` in {root / 'wintoios.json'}.")
 
 
 @app.command()
@@ -322,12 +366,20 @@ def run(
     if selected_modes:
         mode = selected_modes[0]
     else:
-        mode = _interactive_run_menu(project_dir=project_dir, udid=udid)
-        if mode == "quit":
-            raise typer.Exit(0)
-        if mode == "doctor":
-            doctor(no_mount=False)
-            return
+        while True:
+            mode = _interactive_run_menu(project_dir=project_dir, udid=udid)
+            if mode == "quit":
+                raise typer.Exit(0)
+            if mode == "doctor":
+                doctor(no_mount=False)
+                return
+            if mode == "configure_ci":
+                try:
+                    _interactive_configure_ci(project_dir=project_dir)
+                except Exception as exc:
+                    _err(str(exc))
+                continue
+            break
 
     try:
         exit_code = execute_run_pipeline(

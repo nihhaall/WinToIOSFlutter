@@ -460,6 +460,9 @@ def execute_run_pipeline(
                 if not entered_token:
                     raise
                 cm_token = entered_token
+                gcfg = GlobalConfig.load()
+                gcfg.codemagic_api_token = cm_token
+                gcfg.save()
 
             with CodemagicBuilder(
                 cm_app_id,
@@ -607,6 +610,38 @@ def execute_run_pipeline(
         on_trust_prompt=on_trust_prompt,
         on_auto_reload=on_auto_reload,
     )
+
+
+def configure_ci_provider(
+    project_root: Path | None = None,
+    *,
+    provider: str,
+    codemagic_app_id: str | None = None,
+    codemagic_api_token: str | None = None,
+) -> ProjectConfig:
+    """Update project CI provider (`github`, `codemagic`, `self-hosted`) and save per-user Codemagic keys."""
+    root = detect_flutter_project(project_root)
+    cfg = ProjectConfig.load(root)
+    cfg.provider = provider
+    project_key = cfg.github_repo or cfg.project_name
+
+    if provider == "codemagic":
+        write_codemagic_file(root, overwrite=False)
+        gcfg = GlobalConfig.load()
+        changed_global = False
+        if codemagic_app_id and codemagic_app_id.strip():
+            gcfg.codemagic_app_ids[project_key] = codemagic_app_id.strip()
+            changed_global = True
+        if codemagic_api_token and codemagic_api_token.strip():
+            gcfg.codemagic_api_token = codemagic_api_token.strip()
+            changed_global = True
+        if changed_global:
+            gcfg.save()
+    else:
+        write_workflow_file(root, overwrite=False)
+
+    cfg.save(root)
+    return cfg
 
 
 def inspect_unsigned_for_custom_install(project_root: Path) -> str:

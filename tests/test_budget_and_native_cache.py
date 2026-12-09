@@ -257,3 +257,27 @@ def test_per_user_codemagic_app_id_resolution(tmp_path: Path, monkeypatch) -> No
     # 3. CODEMAGIC_APP_ID env var overrides everything
     monkeypatch.setenv("CODEMAGIC_APP_ID", "env-id")
     assert resolve_codemagic_app_id("cfg-id", project_key="org/repo") == "env-id"
+
+
+def test_configure_ci_provider_saves_per_user_keys(tmp_path: Path, monkeypatch) -> None:
+    from wintoios.cli.pipeline import configure_ci_provider
+    from wintoios.config import ProjectConfig
+    from wintoios.github_builder.codemagic import resolve_codemagic_app_id, resolve_codemagic_token
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    monkeypatch.delenv("CODEMAGIC_APP_ID", raising=False)
+    monkeypatch.delenv("CODEMAGIC_API_TOKEN", raising=False)
+
+    proj = _make_flutter_project(tmp_path / "proj")
+    ProjectConfig(project_name="budget_app", bundle_id="com.acme.budget", github_repo="acme/app").save(proj)
+
+    updated = configure_ci_provider(
+        proj,
+        provider="codemagic",
+        codemagic_app_id="6b193a86",
+        codemagic_api_token="cm-secret-tok",
+    )
+    assert updated.provider == "codemagic"
+    assert (proj / "codemagic.yaml").is_file()
+    assert resolve_codemagic_app_id(updated.codemagic_app_id, project_key="acme/app") == "6b193a86"
+    assert resolve_codemagic_token() == "cm-secret-tok"

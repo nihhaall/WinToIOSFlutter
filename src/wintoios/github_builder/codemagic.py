@@ -27,11 +27,14 @@ CODEMAGIC_API_BASE = "https://api.codemagic.io"
 
 def resolve_codemagic_token() -> str:
     token = os.environ.get("CODEMAGIC_API_TOKEN", "").strip()
-    if not token:
-        raise GitHubBuilderError(
-            "Codemagic provider requires `CODEMAGIC_API_TOKEN` environment variable."
-        )
-    return token
+    if token:
+        return token
+    saved = (GlobalConfig.load().codemagic_api_token or "").strip()
+    if saved:
+        return saved
+    raise GitHubBuilderError(
+        "Codemagic API token is not configured. Set `CODEMAGIC_API_TOKEN` or configure it in `winToIOSFlutter run` -> [4]."
+    )
 
 
 def resolve_codemagic_app_id(
