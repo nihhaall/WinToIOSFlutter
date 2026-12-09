@@ -17,9 +17,10 @@ import httpx
 from wintoios import __version__
 from wintoios.config import GlobalConfig
 
-# Public Firebase client defaults (protected by Anonymous Auth + firestore.rules)
-DEFAULT_FIREBASE_PROJECT_ID = "wintoios-bfc1f"
-DEFAULT_FIREBASE_API_KEY = "AIzaSyBnPfjYTqw2KmYSCq4dP35Y4fmgJm_s8j0"
+# Configurable via `WINTOIOS_FIREBASE_PROJECT_ID` / `WINTOIOS_FIREBASE_API_KEY`
+# or `winToIOSFlutter telemetry on --project-id ... --api-key ...`
+DEFAULT_FIREBASE_PROJECT_ID = ""
+DEFAULT_FIREBASE_API_KEY = ""
 
 _SIGNUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signUp"
 _REFRESH_URL = "https://securetoken.googleapis.com/v1/token"
