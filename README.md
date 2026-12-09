@@ -10,27 +10,20 @@ WinToIOSFlutter compiles your local Flutter project (including uncommitted chang
 
 ## 1. Install Prerequisites (Windows)
 
-Copy the PowerShell command for each tool (official links are only listed where no `winget` package exists):
-
-| # | Tool | Install (PowerShell Command or Official Link) |
-| :-: | :--- | :--- |
-| **1** | **Python 3.12** *(check "Add to PATH")* | `winget install -e --id Python.Python.3.12` |
-| **2** | **Git for Windows** | `winget install -e --id Git.Git` |
-| **3** | **GitHub CLI (`gh`)** | `winget install -e --id GitHub.cli` |
-| **4** | **Apple USB Driver** *(iTunes or Apple Devices)* | `winget install -e --id Apple.iTunes` *(or `winget install -e --id 9NP83LWLPZ9K`)* |
-| **5** | **Flutter SDK** | Official installer: [docs.flutter.dev/install](https://docs.flutter.dev/install) |
-| **6** | **`zsign.exe`** *(iOS `.ipa` signer)* | Download: [zhlynn/zsign](https://github.com/zhlynn/zsign) · Fallback: [rcodesign](https://github.com/indygreg/apple-platform-rs/releases) |
-| **7** | **Docker Desktop** *(Free Apple ID only)* | `winget install -e --id Docker.DockerDesktop` |
-| **8** | **`uv`** *(Optional fast Python CLI installer)* | `winget install -e --id astral-sh.uv` |
-
-<details>
-<summary>One-line PowerShell install for all <code>winget</code> tools</summary>
+### Automatic Install (Skips Tools You Already Have)
+Run [setup.ps1](setup.ps1) in PowerShell to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **Apple iTunes/Devices USB driver**, **`uv`**, and **Docker Desktop** *(pass `-SkipDocker` if using a paid `.p12`)* — any tool already installed on your PC is skipped automatically:
 
 ```powershell
-winget install -e --id Python.Python.3.12; winget install -e --id Git.Git; winget install -e --id GitHub.cli; winget install -e --id Apple.iTunes; winget install -e --id Docker.DockerDesktop; winget install -e --id astral-sh.uv
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-</details>
+### Manual Downloads (No `winget` Installer)
+Install these two manually:
+
+| Tool | What It's For | Official Download |
+| :--- | :--- | :--- |
+| **Flutter SDK** | Builds & hot-reloads your app | [docs.flutter.dev/install](https://docs.flutter.dev/install) |
+| **`zsign.exe`** *(or `rcodesign.exe`)* | Signs iOS `.ipa` files on Windows | [zhlynn/zsign](https://github.com/zhlynn/zsign) · Fallback: [rcodesign](https://github.com/indygreg/apple-platform-rs/releases) |
 
 ---
 
