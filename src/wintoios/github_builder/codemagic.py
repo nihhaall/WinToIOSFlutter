@@ -1,0 +1,178 @@
+"""Codemagic REST API builder (500 free macOS minutes/month with 1x multiplier)."""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from wintoios.github_builder.actions import BuildArtifactResult, GitHubBuilderError
+from wintoios.github_builder.snapshot import (
+    SnapshotRef,
+    create_ephemeral_snapshot,
+    delete_remote_snapshot,
+    push_snapshot,
+)
+from wintoios.signer.zsign import clean_dist_directory
+
+CODEMAGIC_API_BASE = "https://api.codemagic.io"
+
+
+def resolve_codemagic_token() -> str:
+    token = os.environ.get("CODEMAGIC_API_TOKEN", "").strip()
+    if not token:
+        raise GitHubBuilderError(
+            "Codemagic provider requires `CODEMAGIC_API_TOKEN` environment variable."
+        )
+    return token
+
+
+class CodemagicBuilder:
+    """Dispatches `codemagic.yaml` builds on temporary snapshot refs and downloads `.ipa`."""
+
+    def __init__(
+        self,
+        app_id: str,
+        *,
+        workflow_id: str = "wintoios-ios-debug",
+        token: str | None = None,
+        api_base: str = CODEMAGIC_API_BASE,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        if not app_id:
+            raise GitHubBuilderError(
+                "`codemagic_app_id` must be set in wintoios.json when `provider` is `codemagic`."
+            )
+        self.app_id = app_id
+        self.workflow_id = workflow_id
+        self.token = token or resolve_codemagic_token()
+        self.api_base = api_base.rstrip("/")
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.Client(timeout=60.0, follow_redirects=True)
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> CodemagicBuilder:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "x-auth-token": self.token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+    def trigger_build(self, branch_or_ref: str) -> str:
+        resp = self._client.post(
+            f"{self.api_base}/builds",
+            headers=self._headers(),
+            json={
+                "appId": self.app_id,
+                "workflowId": self.workflow_id,
+                "branch": branch_or_ref,
+            },
+        )
+        if resp.status_code >= 400:
+            raise GitHubBuilderError(
+                f"Failed to start Codemagic build (HTTP {resp.status_code}): {resp.text}"
+            )
+        build_id = resp.json().get("buildId")
+        if not build_id:
+            raise GitHubBuilderError("Codemagic response did not contain `buildId`.")
+        return str(build_id)
+
+    def wait_for_build(
+        self,
+        build_id: str,
+        *,
+        on_status: Callable[[str, str], None] | None = None,
+        timeout_seconds: float = 1500.0,
+        poll_interval: float = 6.0,
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout_seconds
+        last_status = ""
+        while time.monotonic() < deadline:
+            resp = self._client.get(f"{self.api_base}/builds/{build_id}", headers=self._headers())
+            resp.raise_for_status()
+            data = resp.json()
+            build = data.get("build") or data
+            status = str(build.get("status") or "unknown").lower()
+            if on_status and status != last_status:
+                on_status(status, f"Codemagic build {build_id}: {status}")
+                last_status = status
+            if status in {"finished", "succeeded"}:
+                return build
+            if status in {"failed", "canceled", "cancelled", "timeout"}:
+                raise GitHubBuilderError(f"Codemagic build {build_id} ended with status={status!r}.")
+            time.sleep(poll_interval)
+        raise GitHubBuilderError(f"Codemagic build {build_id} timed out.")
+
+    def download_unsigned_ipa(self, build_data: dict[str, Any], dist_dir: Path, app_name: str) -> Path:
+        artefacts = build_data.get("artefacts") or []
+        ipa_art = next(
+            (a for a in artefacts if str(a.get("name", "")).lower().endswith(".ipa")),
+            None,
+        )
+        if ipa_art is None or not ipa_art.get("url"):
+            raise GitHubBuilderError("Codemagic build did not produce an `.ipa` artefact.")
+
+        resp = self._client.get(str(ipa_art["url"]), headers={"x-auth-token": self.token})
+        resp.raise_for_status()
+        dist_dir.mkdir(parents=True, exist_ok=True)
+        clean_dist_directory(dist_dir, mode="rebuild")
+        out_path = dist_dir / f"{app_name}-unsigned.ipa"
+        out_path.write_bytes(resp.content)
+        return out_path
+
+    def build_remote_ipa(
+        self,
+        project_root: Path,
+        dist_dir: Path,
+        *,
+        app_name: str = "Runner",
+        on_status: Callable[[str, str], None] | None = None,
+    ) -> BuildArtifactResult:
+        run_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:6]
+        snapshot: SnapshotRef | None = None
+        try:
+            if on_status:
+                on_status("snapshot", "Creating ephemeral working-tree snapshot for Codemagic...")
+            snapshot = create_ephemeral_snapshot(project_root, run_id)
+            # Codemagic builds branch refs directly under refs/heads/*
+            branch_ref = f"refs/heads/_wintoios-cm-{run_id}"
+            cm_snapshot = SnapshotRef(
+                commit_sha=snapshot.commit_sha,
+                ref_name=branch_ref,
+                remote=snapshot.remote,
+            )
+            snapshot = cm_snapshot
+            push_snapshot(project_root, snapshot)
+
+            build_id = self.trigger_build(f"_wintoios-cm-{run_id}")
+            if on_status:
+                on_status("running", f"Codemagic build started: {build_id}")
+            build_data = self.wait_for_build(build_id, on_status=on_status)
+
+            if on_status:
+                on_status("download", "Downloading unsigned IPA from Codemagic...")
+            unsigned_ipa = self.download_unsigned_ipa(build_data, dist_dir, app_name)
+            return BuildArtifactResult(
+                run_id=run_id,
+                workflow_run_id=0,
+                html_url=f"https://codemagic.io/app/{self.app_id}/build/{build_id}",
+                unsigned_ipa_path=unsigned_ipa,
+            )
+        finally:
+            if snapshot is not None:
+                delete_remote_snapshot(project_root, snapshot)

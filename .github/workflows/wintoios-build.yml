@@ -1,0 +1,173 @@
+name: winToIOSFlutter iOS Debug Build
+run-name: "winToIOS Build [${{ inputs.run_id }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot_ref:
+        description: "Temporary git snapshot ref pushed by winToIOSFlutter"
+        required: true
+        type: string
+      run_id:
+        description: "Unique winToIOSFlutter build correlation ID"
+        required: true
+        type: string
+      flutter_channel:
+        description: "Flutter SDK channel (stable, beta, master)"
+        required: false
+        default: "stable"
+        type: string
+      flutter_version:
+        description: "Optional pinned Flutter version (empty uses channel latest)"
+        required: false
+        default: ""
+        type: string
+      app_name:
+        description: "Application slug for the unsigned IPA filename"
+        required: false
+        default: "Runner"
+        type: string
+      runner_label:
+        description: "Runner label (macos-latest or self-hosted)"
+        required: false
+        default: "macos-latest"
+        type: string
+
+concurrency:
+  group: wintoios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-debug:
+    name: Build Unsigned iOS Debug IPA
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout working-tree snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.snapshot_ref }}
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Verify Flutter iOS project layout
+        shell: bash
+        run: |
+          if [ ! -f "pubspec.yaml" ] || [ ! -d "ios" ]; then
+            echo "::error::Snapshot is missing pubspec.yaml or ios/ directory."
+            exit 1
+          fi
+
+      - name: Cache Pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('**/pubspec.lock', '**/ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
+      - name: Cache CocoaPods
+        if: hashFiles('ios/Podfile') != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-pods-${{ hashFiles('**/pubspec.lock', '**/ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Cache iOS Build Artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ios
+            ~/Library/Developer/Xcode/DerivedData
+          key: ${{ runner.os }}-build-ios-${{ hashFiles('**/pubspec.lock', '**/ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-build-ios-
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ inputs.flutter_channel }}
+          flutter-version: ${{ inputs.flutter_version }}
+          cache: true
+
+      - name: Fetch Dart dependencies
+        shell: bash
+        run: flutter pub get
+
+      - name: Install CocoaPods (if Podfile exists)
+        shell: bash
+        run: |
+          if [ -f "ios/Podfile" ]; then
+            cd ios
+            pod install || pod install --repo-update
+          else
+            echo "No ios/Podfile present; skipping CocoaPods."
+          fi
+
+      - name: Build unsigned iOS Debug app (arm64 only)
+        shell: bash
+        env:
+          ARCHS: arm64
+          ONLY_ACTIVE_ARCH: "YES"
+        run: flutter build ios --debug --no-codesign
+
+      - name: Package Payload/Runner.app into unsigned IPA
+        shell: bash
+        run: |
+          APP_BUNDLE="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            APP_BUNDLE="$(find build/ios/iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          fi
+          if [ -z "$APP_BUNDLE" ] || [ ! -d "$APP_BUNDLE" ]; then
+            echo "::error::No .app bundle produced under build/ios/iphoneos/"
+            exit 1
+          fi
+
+          APP_SLUG="$(printf '%s' '${{ inputs.app_name }}' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//;s/-$//')"
+          if [ -z "$APP_SLUG" ]; then
+            APP_SLUG="Runner"
+          fi
+
+          STAGE_DIR="$(mktemp -d)/stage"
+          mkdir -p "$STAGE_DIR/Payload" dist
+          ditto "$APP_BUNDLE" "$STAGE_DIR/Payload/$(basename "$APP_BUNDLE")"
+
+          OUT_IPA="$PWD/dist/${APP_SLUG}-unsigned.ipa"
+          rm -f "$OUT_IPA"
+          (cd "$STAGE_DIR" && zip -qry --symlinks "$OUT_IPA" Payload)
+          rm -rf "$(dirname "$STAGE_DIR")"
+
+          ls -lh "$OUT_IPA"
+          echo "UNSIGNED_IPA_PATH=$OUT_IPA" >> "$GITHUB_ENV"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wintoios-unsigned-ipa
+          path: dist/*-unsigned.ipa
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Delete temporary snapshot ref
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REF="${{ inputs.snapshot_ref }}"
+          if [ -z "$REF" ]; then
+            exit 0
+          fi
+          echo "Cleaning up temporary ref: $REF"
+          git push origin ":${REF}" || {
+            API_PATH="${REF#refs/}"
+            gh api -X DELETE "/repos/${GITHUB_REPOSITORY}/git/refs/${API_PATH}" || true
+          }
