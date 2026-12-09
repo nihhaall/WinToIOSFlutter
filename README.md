@@ -74,8 +74,9 @@ Install **Flutter SDK** manually (and restart PowerShell afterward if you add it
         ```powershell
         Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
         ```
-     2. Start the Anisette v3 container:
+     2. Pull the image (shows download progress) and start the Anisette v3 container:
         ```powershell
+        docker pull dadoum/anisette-v3-server:latest
         docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
         ```
         - *If `failed to connect to the docker API ... docker_engine`:* Docker Desktop is still starting (or closed) — open Docker Desktop, wait for the system tray icon to become ready, then retry.
