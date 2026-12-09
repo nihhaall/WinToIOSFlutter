@@ -28,8 +28,8 @@ class DoctorReport:
         return all(c.ok or c.optional for c in self.checks)
 
 
-def check_usbmux_service() -> tuple[bool, str]:
-    """Verify Windows Apple Mobile Device Service / usbmuxd availability."""
+def check_usbmux_details() -> tuple[bool, str, str]:
+    """Verify Apple Mobile Device Service / usbmuxd and return `(ok, summary, fix_hint)`."""
     if os.name == "nt":
         proc = subprocess.run(
             ["sc", "query", "Apple Mobile Device Service"],
@@ -39,27 +39,42 @@ def check_usbmux_service() -> tuple[bool, str]:
         )
         out = (proc.stdout or "") + (proc.stderr or "")
         if "RUNNING" in out.upper():
-            return True, "Apple Mobile Device Service is running."
+            return True, "Apple Mobile Device Service is running.", ""
         if proc.returncode == 0:
             return (
                 False,
-                "Apple Mobile Device Service is installed but not running. "
-                "Start it via Services (`services.msc`) or `net start \"Apple Mobile Device Service\"`.",
+                "Apple Mobile Device Service is installed but stopped.",
+                "Start the service in PowerShell as Administrator (or restart Windows):\n"
+                "  Start-Service \"Apple Mobile Device Service\"",
             )
         # Newer Apple Devices app on Windows may expose usbmuxd without legacy service name; verify socket!
     try:
         from pymobiledevice3 import usbmux
 
         run_coro_sync(_maybe_await(usbmux.list_devices()))
-        return True, "usbmuxd socket is reachable."
+        return True, "usbmuxd socket is reachable.", ""
     except Exception as exc:
         if os.name == "nt":
             return (
                 False,
-                f"usbmuxd is unreachable ({exc}). Install iTunes for Windows (classic installer) "
-                "or the Apple Devices app from Microsoft Store and ensure Apple Mobile Device Service is running.",
+                f"Apple Mobile Device Service is missing ({exc}).",
+                "Install classic Apple Mobile Device Service (run in PowerShell):\n"
+                "  winget uninstall -e --id Apple.iTunes --silent\n"
+                "  Invoke-WebRequest -Uri \"https://www.apple.com/itunes/download/win64\" -OutFile \"$env:TEMP\\iTunes64Setup.exe\" -UseBasicParsing\n"
+                "  Start-Process -FilePath \"$env:TEMP\\iTunes64Setup.exe\" -Wait\n"
+                "Click through the wizard, then restart Windows if prompted.",
             )
-        return False, f"usbmuxd is unreachable ({exc}). Ensure `usbmuxd` daemon is running."
+        return (
+            False,
+            f"usbmuxd is unreachable ({exc}).",
+            "Start the `usbmuxd` daemon (e.g. `sudo systemctl start usbmuxd`).",
+        )
+
+
+def check_usbmux_service() -> tuple[bool, str]:
+    """Verify Windows Apple Mobile Device Service / usbmuxd availability."""
+    ok, summary, _ = check_usbmux_details()
+    return ok, summary
 
 
 def _check_command_version(cmd: list[str], name: str, fix_hint: str) -> DoctorCheck:
@@ -98,14 +113,14 @@ def run_doctor(*, auto_mount_ddi: bool = True) -> DoctorReport:
         _check_command_version(
             ["flutter", "--version"],
             "Flutter SDK",
-            "Install Flutter for Windows and add `<flutter>\\bin` to PATH: https://docs.flutter.dev/get-started/install/windows",
+            "Install Flutter from https://docs.flutter.dev/install, add <flutter>\\bin to PATH, then restart PowerShell.",
         )
     )
     report.checks.append(
         _check_command_version(
             ["git", "--version"],
             "Git",
-            "Install Git for Windows: https://git-scm.com/download/win",
+            "Run: winget install -e --id Git.Git   (then restart PowerShell)",
         )
     )
 
@@ -124,7 +139,7 @@ def run_doctor(*, auto_mount_ddi: bool = True) -> DoctorReport:
                 name="GitHub Auth",
                 ok=False,
                 summary=str(exc),
-                fix_hint="Install GitHub CLI and run `gh auth login`, or set `GITHUB_TOKEN` env var.",
+                fix_hint="Run: gh auth login   (or set $env:GITHUB_TOKEN)",
             )
         )
 
@@ -167,13 +182,13 @@ def run_doctor(*, auto_mount_ddi: bool = True) -> DoctorReport:
             )
         )
 
-    usbmux_ok, usbmux_msg = check_usbmux_service()
+    usbmux_ok, usbmux_msg, usbmux_fix = check_usbmux_details()
     report.checks.append(
         DoctorCheck(
             name="Apple Mobile Device Service / usbmuxd",
             ok=usbmux_ok,
             summary=usbmux_msg,
-            fix_hint="" if usbmux_ok else usbmux_msg,
+            fix_hint=usbmux_fix,
         )
     )
 
@@ -182,8 +197,8 @@ def run_doctor(*, auto_mount_ddi: bool = True) -> DoctorReport:
             DoctorCheck(
                 name="Connected iOS Devices",
                 ok=False,
-                summary="Skipped device detection because usbmuxd is unavailable.",
-                fix_hint="Fix usbmuxd / Apple Mobile Device Service first, then plug in your iPhone via USB.",
+                summary="Skipped (waiting on usbmuxd).",
+                fix_hint="Fix Apple Mobile Device Service above first, then plug in your iPhone via USB and tap Trust.",
             )
         )
         return report

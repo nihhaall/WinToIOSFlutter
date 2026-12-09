@@ -248,6 +248,7 @@ def test_cli_doctor_and_run_flag_validation(tmp_path: Path, monkeypatch) -> None
     )
     doc_fail = runner.invoke(app, ["doctor", "--no-mount"])
     assert doc_fail.exit_code == 1
+    assert "How to Fix & Pass" in doc_fail.stdout
     assert "Install iTunes drivers." in doc_fail.stdout
 
     # Doctor all passing exits 0
@@ -259,6 +260,7 @@ def test_cli_doctor_and_run_flag_validation(tmp_path: Path, monkeypatch) -> None
     )
     doc_ok = runner.invoke(app, ["doctor", "--no-mount"])
     assert doc_ok.exit_code == 0
+    assert "All checks passed!" in doc_ok.stdout
 
 
 def test_pipeline_fast_and_install_modes(tmp_path: Path, monkeypatch) -> None:

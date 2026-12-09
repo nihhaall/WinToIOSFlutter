@@ -96,16 +96,42 @@ def doctor(
     table.add_column("Status", width=8)
     table.add_column("Details")
 
+    failed_checks = [chk for chk in report.checks if not chk.ok]
     for chk in report.checks:
         badge = "[green]PASS[/green]" if chk.ok else ("[yellow]WARN[/yellow]" if chk.optional else "[red]FAIL[/red]")
         detail = chk.summary
         if chk.details:
             detail += "\n" + "\n".join(f"  {d}" for d in chk.details)
-        if not chk.ok and chk.fix_hint:
-            detail += f"\n[yellow]Fix:[/yellow] {chk.fix_hint}"
         table.add_row(chk.name, badge, detail)
 
     console.print(table)
+
+    if failed_checks:
+        fix_lines: list[str] = []
+        for idx, chk in enumerate(failed_checks, start=1):
+            hint = chk.fix_hint or chk.summary
+            fix_lines.append(f"[bold red]{idx}. {chk.name}[/bold red]")
+            for raw_line in hint.splitlines():
+                stripped = raw_line.strip()
+                is_cmd = raw_line.startswith("  ") or stripped.startswith(
+                    ("winget ", "Invoke-WebRequest ", "Start-Process ", "Start-Service ", "gh ", "pymobiledevice3 ")
+                )
+                if is_cmd:
+                    fix_lines.append(f"     [cyan]{stripped}[/cyan]")
+                else:
+                    fix_lines.append(f"   {stripped}")
+            fix_lines.append("")
+        fix_lines.append("[dim]Then re-run:[/dim] [bold cyan]winToIOSFlutter doctor[/bold cyan]")
+        console.print(
+            Panel(
+                "\n".join(fix_lines),
+                title="[bold yellow]How to Fix & Pass[/bold yellow]",
+                border_style="yellow",
+            )
+        )
+    else:
+        console.print("[bold green]All checks passed! Ready to run: winToIOSFlutter init / run[/bold green]")
+
     send_telemetry_event("doctor", success=report.all_required_ok)
     if not report.all_required_ok:
         raise typer.Exit(1)
