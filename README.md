@@ -10,8 +10,13 @@ WinToIOSFlutter compiles your local Flutter project (including uncommitted chang
 
 ## 1. Install Prerequisites (Windows)
 
+### Before You Start
+- **Windows 10 / 11** with `winget` (built-in) and an active internet connection.
+- A **physical iPhone / iPad** with a data-capable USB cable.
+- A **GitHub account** (free) + either a **Free Apple ID** or Paid Apple Developer account.
+
 ### Automatic Install (Skips Tools You Already Have)
-Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **Apple iTunes/Devices USB driver**, **`uv`**, and **Docker Desktop**, automatically skipping any tool already installed on your PC:
+Run this in PowerShell from **any folder** (no repo clone needed) — it runs [setup.ps1](setup.ps1) to install **Python 3.12**, **Git**, **GitHub CLI (`gh`)**, **iTunes** *(only for the background Apple USB driver — you never need to open iTunes)*, **`uv`**, and **Docker Desktop**, automatically skipping any tool already installed on your PC:
 
 ```powershell
 irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | iex
@@ -19,8 +24,14 @@ irm https://raw.githubusercontent.com/nihhaall/WinToIOSFlutter/main/setup.ps1 | 
 
 *(If you already cloned the repo, you can run `powershell -ExecutionPolicy Bypass -File .\setup.ps1` instead, or add `-SkipDocker` if using a paid `.p12`.)*
 
+> **During install:** Windows will show **Administrator (UAC) prompts** for iTunes, Visual C++ Redistributable, and Docker Desktop — click **Yes** to allow them.
+
+### After `setup.ps1` Finishes (Important!)
+1. **Close and reopen PowerShell** (restart your shell) so `PATH` updates take effect and `gh`, `uv`, `docker`, and `winToIOSFlutter` are recognized.
+2. **If Docker Desktop asks to reboot Windows** (or enable WSL 2), restart your PC and launch **Docker Desktop** once before running Docker commands.
+
 ### Manual Downloads (No `winget` Installer)
-Install these two manually:
+Install these two manually (and restart PowerShell afterward if you add them to `PATH`):
 
 | Tool | What It's For | Official Download |
 | :--- | :--- | :--- |
@@ -47,7 +58,7 @@ Install these two manually:
    gh auth login
    ```
 
-4. **Install `WinToIOSFlutter`:**
+4. **Install `WinToIOSFlutter`** *(in a **fresh/restarted** PowerShell window so `uv` is on `PATH`)*:
    ```powershell
    # Using uv (recommended)
    uv tool install git+https://github.com/nihhaall/WinToIOSFlutter
@@ -55,6 +66,7 @@ Install these two manually:
    # Or using pip
    pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"
    ```
+   *(If `winToIOSFlutter` is not recognized right after `uv tool install`, run `uv tool update-shell` and reopen PowerShell.)*
 
 5. **Choose Your Signing Method:**
    - **Free Apple ID (7-day cert):** Start Docker Desktop and launch the Anisette v3 container:
