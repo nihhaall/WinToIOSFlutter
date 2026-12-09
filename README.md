@@ -37,17 +37,16 @@ Install **Flutter SDK** manually (and restart PowerShell afterward if you add it
 | :--- | :--- | :--- |
 | **Flutter SDK** | Builds & hot-reloads your app | [docs.flutter.dev/install](https://docs.flutter.dev/install) |
 
-*(Optional: `setup.ps1` auto-installs `rcodesign.exe`; if you prefer `zsign.exe`, place it at `%LOCALAPPDATA%\winToIOSFlutter\bin\zsign.exe`.)*
+*(Optional: `setup.ps1` auto-installs `rcodesign.exe`; if you prefer `zsign.exe`, place it at `$env:LOCALAPPDATA\winToIOSFlutter\bin\zsign.exe`.)*
 
 ---
 
 ## 2. One-Time Setup (Windows + iPhone)
 
-1. **Place `zsign.exe` in the WinToIOSFlutter bin folder** (or anywhere on `PATH`):
-   ```text
-   %LOCALAPPDATA%\winToIOSFlutter\bin\zsign.exe
+1. **Verify IPA signer** (`setup.ps1` installs `rcodesign.exe` automatically; verify it works in PowerShell):
+   ```powershell
+   & "$env:LOCALAPPDATA\winToIOSFlutter\bin\rcodesign.exe" --version
    ```
-   *(If using `rcodesign.exe` fallback, place it in the same folder.)*
 
 2. **Connect & Prepare Your iPhone:**
    - Plug your iPhone into Windows via USB, unlock it, and tap **Trust This Computer**.
