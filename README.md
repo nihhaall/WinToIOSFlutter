@@ -57,22 +57,22 @@ Install **Flutter SDK** manually (and restart PowerShell afterward if you add it
    ```powershell
    gh auth login
    ```
+   Press **Enter** through the prompts: `GitHub.com` → `HTTPS` → `Yes` → `Login with a web browser`, then authorize in your browser.
+   *(Backup if `gh` isn't working: set `$env:GITHUB_TOKEN = "your_github_personal_access_token"` in PowerShell.)*
 
-4. **Install `WinToIOSFlutter`** *(in a **fresh/restarted** PowerShell window so `uv` is on `PATH`)*:
+4. **Install `WinToIOSFlutter`** *(in a **restarted** PowerShell window so `uv` is on `PATH`)*:
    ```powershell
-   # Using uv (recommended)
    uv tool install git+https://github.com/nihhaall/WinToIOSFlutter
-
-   # Or using pip
-   pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"
    ```
-   *(If `winToIOSFlutter` is not recognized right after `uv tool install`, run `uv tool update-shell` and reopen PowerShell.)*
+   - *If `winToIOSFlutter` is not recognized afterward:* run `uv tool update-shell` and reopen PowerShell.
+   - *Backup if `uv` fails:* `pip install "winToIOSFlutter[watch] @ git+https://github.com/nihhaall/WinToIOSFlutter"`
 
 5. **Choose Your Signing Method:**
-   - **Free Apple ID (7-day cert):** Start Docker Desktop and launch the Anisette v3 container:
+   - **Free Apple ID (7-day cert):** Make sure **Docker Desktop** is open & running, then start the Anisette v3 container:
      ```powershell
      docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
      ```
+     *(If Docker says the container name `anisette` already exists, run `docker start anisette`.)*
    - **Paid Apple Developer Account:** Keep your `.p12` certificate and `.mobileprovision` file ready.
 
 ---
