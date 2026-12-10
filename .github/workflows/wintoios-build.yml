@@ -117,7 +117,27 @@ jobs:
         env:
           ARCHS: arm64
           ONLY_ACTIVE_ARCH: "YES"
-        run: flutter build ios --debug --no-codesign
+        run: |
+          set +e
+          BUILD_LOG="$(mktemp)"
+          flutter build ios --debug --no-codesign 2>&1 | tee "$BUILD_LOG"
+          BUILD_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$BUILD_RC" -ne 0 ] && grep -qi "Swift Package Manager" "$BUILD_LOG"; then
+            echo "Swift Package Manager integration failed; retrying with CocoaPods (--no-enable-swift-package-manager)..."
+            git checkout -- ios/Runner.xcodeproj ios/Runner.xcworkspace 2>/dev/null || true
+            rm -rf ios/Flutter/ephemeral/Packages 2>/dev/null || true
+            flutter config --no-enable-swift-package-manager
+            flutter pub get
+            if [ -f "ios/Podfile" ]; then
+              (cd ios && (pod install || pod install --repo-update))
+            fi
+            flutter build ios --debug --no-codesign
+          elif [ "$BUILD_RC" -ne 0 ]; then
+            rm -f "$BUILD_LOG"
+            exit "$BUILD_RC"
+          fi
+          rm -f "$BUILD_LOG"
 
       - name: Package Payload/Runner.app into unsigned IPA
         shell: bash

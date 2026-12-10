@@ -182,6 +182,13 @@ def test_workflow_template_matches_repo_and_has_required_steps() -> None:
     assert "ios/Pods" in template_text
     assert "DerivedData" in template_text
     assert "if: always()" in template_text
+    assert "--no-enable-swift-package-manager" in template_text
+
+    from wintoios.workflow_templates import load_codemagic_template
+
+    cm_text = load_codemagic_template()
+    assert "--no-enable-swift-package-manager" in cm_text
+    assert "pod install || pod install --repo-update" in cm_text
 
 
 def test_cli_version_and_init(tmp_path: Path) -> None:
