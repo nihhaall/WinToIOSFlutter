@@ -22,6 +22,7 @@ from wintoios.config import get_accounts_dir
 GSA_ENDPOINT = "https://gsa.apple.com/grandslam/GsService2"
 TRUSTED_DEVICE_2FA_URL = "https://gsa.apple.com/auth/verify/trusteddevice"
 XCODE_APP_INFO = "com.apple.gs.xcode.auth"
+GSA_USER_AGENT = "akd/1.0 CFNetwork/1404.0.5 Darwin/22.3.0"
 
 
 def create_apple_ssl_context() -> ssl.SSLContext:
@@ -153,7 +154,7 @@ class AppleGSAClient:
         headers = {
             "Content-Type": "text/x-xml-plist",
             "Accept": "*/*",
-            "User-Agent": "Xcode",
+            "User-Agent": GSA_USER_AGENT,
             "X-Apple-App-Info": XCODE_APP_INFO,
             **anisette_data.to_headers(),
         }
@@ -188,7 +189,7 @@ class AppleGSAClient:
             "Authorization": f"Basic {identity_token}",
             "X-Apple-Identity-Session-Code": "",
             "Accept": "application/x-plist, text/x-xml-plist, */*",
-            "User-Agent": "Xcode",
+            "User-Agent": GSA_USER_AGENT,
             **anisette_data.to_headers(),
         }
         # Request 2FA push to trusted Apple devices

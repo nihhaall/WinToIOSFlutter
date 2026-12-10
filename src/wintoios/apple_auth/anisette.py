@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import uuid
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from wintoios.config import DEFAULT_ANISETTE_URL, get_accounts_dir
 
 DEFAULT_CLIENT_INFO = (
     "<MacBookPro18,3> <macOS;14.5;23F79> "
-    "<com.apple.AuthKit/1 (com.apple.dt.Xcode/3594.4.19)>"
+    "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 )
 DEFAULT_ROUTING_INFO = "17106176"
 PUBLIC_ANISETTE_FALLBACK_URLS: tuple[str, ...] = (
@@ -63,7 +64,7 @@ class AnisetteData:
             "X-Apple-I-MD-M": self.machine_id,
             "X-Apple-I-MD-RINFO": self.routing_info,
             "X-Mme-Device-Id": self.device_id,
-            "X-Mme-Client-Info": self.client_info,
+            "X-MMe-Client-Info": self.client_info,
             "X-Apple-I-Client-Time": self.client_time,
             "X-Apple-I-TimeZone": self.timezone_name,
             "X-Apple-Locale": self.locale,
@@ -184,7 +185,15 @@ class AnisetteClient:
             ),
             local_user_id=str(payload.get("X-Apple-I-MD-LU") or ""),
             serial_number=str(payload.get("X-Apple-I-SRL-NO") or "0"),
-            client_info=str(payload.get("X-Mme-Client-Info") or DEFAULT_CLIENT_INFO),
+            client_info=re.sub(
+                r"com\.apple\.dt\.Xcode/[^\s\)]+",
+                "com.apple.akd/1.0",
+                str(
+                    payload.get("X-MMe-Client-Info")
+                    or payload.get("X-Mme-Client-Info")
+                    or DEFAULT_CLIENT_INFO
+                ),
+            ),
             client_time=str(payload.get("X-Apple-I-Client-Time") or ""),
             timezone_name=str(payload.get("X-Apple-I-TimeZone") or "UTC"),
             locale=str(payload.get("X-Apple-Locale") or "en_US"),

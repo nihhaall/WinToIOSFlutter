@@ -428,3 +428,17 @@ def test_resolve_working_anisette_url_falls_back_when_local_unavailable(monkeypa
     )
     assert resolved == "https://ani3server.fly.dev"
 
+
+def test_anisette_normalizes_xcode_client_info_to_akd() -> None:
+    data = AnisetteClient._parse_headers_payload(
+        {
+            "X-Apple-I-MD": "md",
+            "X-Apple-I-MD-M": "mdm",
+            "X-MMe-Client-Info": "<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.dt.Xcode/3594.4.19)>",
+        }
+    )
+    assert "com.apple.akd/1.0" in data.client_info
+    assert "com.apple.dt.Xcode" not in data.client_info
+    assert data.to_headers()["X-MMe-Client-Info"] == data.client_info
+
+
