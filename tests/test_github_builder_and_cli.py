@@ -449,3 +449,60 @@ def test_trigger_with_bootstrap_switches_to_remote_default_branch() -> None:
     assert builder.default_branch == "master"
 
 
+def test_ensure_project_ready_for_build_auto_patches_plist_and_updates_template(tmp_path: Path) -> None:
+    from wintoios.cli.pipeline import ensure_project_ready_for_build
+    from wintoios.config import ProjectConfig
+
+    proj = tmp_path / "auto_proj"
+    (proj / "ios" / "Runner.xcodeproj").mkdir(parents=True)
+    (proj / "ios" / "Runner").mkdir(parents=True)
+    (proj / "pubspec.yaml").write_text("name: auto_proj\n", encoding="utf-8")
+    with (proj / "ios" / "Runner" / "Info.plist").open("wb") as fh:
+        plistlib.dump({"CFBundleName": "auto_proj"}, fh)
+
+    # Simulate an older winToIOSFlutter codemagic.yaml without SwiftPM fallback
+    (proj / "codemagic.yaml").write_text("workflows:\n  wintoios-ios-debug:\n    name: winToIOSFlutter old\n", encoding="utf-8")
+
+    cfg = ProjectConfig(project_name="auto_proj", bundle_id="com.acme.auto", provider="codemagic")
+    notices: list[str] = []
+    ensure_project_ready_for_build(proj, cfg, on_status=notices.append)
+
+    with (proj / "ios" / "Runner" / "Info.plist").open("rb") as fh:
+        plist_after = plistlib.load(fh)
+    assert "_dartobservatory._tcp" in plist_after["NSBonjourServices"]
+    assert "NSLocalNetworkUsageDescription" in plist_after
+    assert "--no-enable-swift-package-manager" in (proj / "codemagic.yaml").read_text(encoding="utf-8")
+    assert any("Info.plist" in m for m in notices)
+    assert any("codemagic.yaml" in m for m in notices)
+
+    # Custom non-winToIOSFlutter codemagic.yaml should NOT be overwritten
+    (proj / "codemagic.yaml").write_text("workflows:\n  custom:\n    name: Custom CI\n", encoding="utf-8")
+    ensure_project_ready_for_build(proj, cfg)
+    assert "Custom CI" in (proj / "codemagic.yaml").read_text(encoding="utf-8")
+
+
+def test_run_auto_initializes_fresh_flutter_project(tmp_path: Path, monkeypatch) -> None:
+    from wintoios.cli.app import _ensure_initialized_for_run
+
+    proj = tmp_path / "fresh_app"
+    (proj / "ios" / "Runner.xcodeproj").mkdir(parents=True)
+    (proj / "ios" / "Runner").mkdir(parents=True)
+    (proj / "pubspec.yaml").write_text("name: fresh_app\n", encoding="utf-8")
+    (proj / "ios" / "Runner.xcodeproj" / "project.pbxproj").write_text(
+        'PRODUCT_BUNDLE_IDENTIFIER = "com.acme.fresh";\n',
+        encoding="utf-8",
+    )
+    with (proj / "ios" / "Runner" / "Info.plist").open("wb") as fh:
+        plistlib.dump({"CFBundleName": "fresh_app"}, fh)
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
+    monkeypatch.delenv("CODEMAGIC_APP_ID", raising=False)
+    resolved = _ensure_initialized_for_run(proj, yes=True)
+    assert resolved == proj
+    assert (proj / "wintoios.json").is_file()
+    with (proj / "ios" / "Runner" / "Info.plist").open("rb") as fh:
+        plist_after = plistlib.load(fh)
+    assert "_dartobservatory._tcp" in plist_after["NSBonjourServices"]
+
+
+

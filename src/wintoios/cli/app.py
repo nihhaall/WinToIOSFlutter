@@ -169,12 +169,18 @@ def init(
         None, "--mobileprovision", help="Path to `.mobileprovision` for paid accounts."
     ),
     patch_plist: bool = typer.Option(
-        False,
-        "--patch-plist",
+        True,
+        "--patch-plist/--no-patch-plist",
         help="Automatically add NSBonjourServices & NSLocalNetworkUsageDescription to ios/Runner/Info.plist.",
     ),
 ) -> None:
-    """Initialize `wintoios.json` and `.github/workflows/wintoios-build.yml`."""
+    """Initialize `wintoios.json` and CI workflows in a Flutter project."""
+    try:
+        proj_root = detect_flutter_project(project_dir)
+    except Exception as exc:
+        _err(f"{exc}\nTip: `cd` into your Flutter project folder (with `pubspec.yaml` and `ios/`), or pass `--project <path>`.")
+        raise typer.Exit(1) from exc
+
     if (
         provider == "codemagic"
         and codemagic_app_id is None
@@ -183,7 +189,6 @@ def init(
     ):
         existing_cm_id = ""
         try:
-            proj_root = detect_flutter_project(project_dir)
             from wintoios.config import parse_github_remote, parse_pubspec_name
             from wintoios.github_builder.snapshot import get_origin_remote_url
 
@@ -194,7 +199,7 @@ def init(
             pass
         codemagic_app_id = (
             Prompt.ask(
-                "Codemagic App ID (from Codemagic App Settings URL, or Enter to prompt per-user on run)",
+                "Codemagic App ID (from https://codemagic.io/app/<APP_ID>, NOT /build/<ID>; Enter to set later)",
                 default=existing_cm_id,
             ).strip()
             or None
@@ -202,7 +207,7 @@ def init(
 
     try:
         res = initialize_project(
-            project_dir,
+            proj_root,
             github_repo=repo,
             default_branch=branch,
             provider=provider,
@@ -325,6 +330,93 @@ def _interactive_configure_ci(project_dir: Path | None = None) -> None:
     _status(f"CI provider set to `{updated.provider}` in {root / 'wintoios.json'}.")
 
 
+def _ensure_initialized_for_run(
+    project_dir: Path | None,
+    *,
+    yes: bool = False,
+    apple_id: str | None = None,
+    anisette_url: str | None = None,
+    p12: Path | None = None,
+    mobileprovision: Path | None = None,
+) -> Path:
+    """Ensure current directory is a Flutter project and auto-run setup if `wintoios.json` is missing."""
+    root = detect_flutter_project(project_dir)
+    if (root / "wintoios.json").is_file():
+        return root
+
+    gcfg = GlobalConfig.load()
+    if not sys.stdin.isatty() or yes:
+        res = initialize_project(
+            root,
+            provider="codemagic" if os.environ.get("CODEMAGIC_APP_ID") else "github",
+            signing_mode="p12" if (p12 and mobileprovision) else "apple_id",
+            apple_id=apple_id,
+            anisette_url=anisette_url,
+            p12_path=str(p12) if p12 else None,
+            mobileprovision_path=str(mobileprovision) if mobileprovision else None,
+            patch_plist=True,
+        )
+        _status(f"Auto-initialized {res.config.project_name} ({res.config_path}).")
+        return root
+
+    console.print(
+        Panel(
+            "First-time setup for this Flutter project (`wintoios.json` not found).\n"
+            "WinToIOSFlutter will configure `wintoios.json`, CI workflows, and iOS Bonjour keys "
+            "without affecting Android or existing iOS builds.",
+            title="Auto Setup",
+            border_style="cyan",
+        )
+    )
+    default_provider = "codemagic" if (gcfg.codemagic_api_token or os.environ.get("CODEMAGIC_API_TOKEN")) else "github"
+    chosen_provider = Prompt.ask(
+        "CI Provider",
+        choices=["github", "codemagic", "self-hosted"],
+        default=default_provider,
+    )
+    cm_app_id: str | None = None
+    cm_token: str | None = None
+    if chosen_provider == "codemagic":
+        cm_app_id = (
+            Prompt.ask(
+                "Codemagic App ID (from https://codemagic.io/app/<APP_ID>, NOT /build/<ID>)",
+                default=os.environ.get("CODEMAGIC_APP_ID", ""),
+            ).strip()
+            or None
+        )
+        if not os.environ.get("CODEMAGIC_API_TOKEN", "").strip():
+            token_hint = " (leave blank to keep saved token)" if gcfg.codemagic_api_token else ""
+            cm_token = _prompt_secret(f"Codemagic API Token{token_hint}: ").strip() or None
+
+    chosen_signing = "p12" if (p12 and mobileprovision) else Prompt.ask(
+        "iOS Signing mode",
+        choices=["apple_id", "p12"],
+        default="apple_id",
+    )
+    chosen_apple_id = apple_id
+    if chosen_signing == "apple_id" and not chosen_apple_id:
+        chosen_apple_id = (
+            Prompt.ask("Apple ID email", default=gcfg.apple_id or "").strip() or None
+        )
+
+    res = initialize_project(
+        root,
+        provider=chosen_provider,
+        codemagic_app_id=cm_app_id,
+        codemagic_api_token=cm_token,
+        signing_mode=chosen_signing,
+        apple_id=chosen_apple_id,
+        anisette_url=anisette_url,
+        p12_path=str(p12) if p12 else None,
+        mobileprovision_path=str(mobileprovision) if mobileprovision else None,
+        patch_plist=True,
+    )
+    _status(f"Initialized {res.config.project_name} ({res.config_path}).")
+    if res.plist_patched:
+        _status("Updated ios/Runner/Info.plist with Dart VM Service Bonjour keys.")
+    return root
+
+
 @app.command()
 def run(
     rebuild: bool = typer.Option(False, "--rebuild", help="[1] Build & Run from working tree."),
@@ -374,11 +466,27 @@ def run(
         _err("Specify at most one of `--rebuild`, `--fast`, or `--install`.")
         raise typer.Exit(2)
 
+    try:
+        resolved_root = _ensure_initialized_for_run(
+            project_dir,
+            yes=yes,
+            apple_id=apple_id,
+            anisette_url=anisette_url,
+            p12=p12,
+            mobileprovision=mobileprovision,
+        )
+    except Exception as exc:
+        _err(
+            f"{exc}\nTip: `cd` into your Flutter project folder (with `pubspec.yaml` and `ios/`), "
+            "or pass `--project <path>`."
+        )
+        raise typer.Exit(1) from exc
+
     if selected_modes:
         mode = selected_modes[0]
     else:
         while True:
-            mode = _interactive_run_menu(project_dir=project_dir, udid=udid)
+            mode = _interactive_run_menu(project_dir=resolved_root, udid=udid)
             if mode == "quit":
                 raise typer.Exit(0)
             if mode == "doctor":
@@ -386,7 +494,7 @@ def run(
                 return
             if mode == "configure_ci":
                 try:
-                    _interactive_configure_ci(project_dir=project_dir)
+                    _interactive_configure_ci(project_dir=resolved_root)
                 except Exception as exc:
                     _err(str(exc))
                 continue
@@ -395,7 +503,7 @@ def run(
     try:
         exit_code = execute_run_pipeline(
             mode=mode,
-            project_root=project_dir,
+            project_root=resolved_root,
             udid=udid,
             watch=watch,
             use_oslog=oslog,
@@ -579,6 +687,10 @@ def telemetry(
 @app.command()
 def tui() -> None:
     """Interactive terminal dashboard menu for `winToIOSFlutter`."""
+    try:
+        _ensure_initialized_for_run(None)
+    except FileNotFoundError:
+        pass
     while True:
         choice = _interactive_run_menu()
         if choice == "quit":

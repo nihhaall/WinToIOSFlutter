@@ -56,6 +56,7 @@ from wintoios.signer.zsign import (
     sign_ipa,
 )
 from wintoios.workflow_templates import (
+    load_codemagic_template,
     load_workflow_template,
     write_codemagic_file,
     write_workflow_file,
@@ -133,12 +134,13 @@ def initialize_project(
     default_branch: str | None = None,
     provider: str = "github",
     codemagic_app_id: str | None = None,
+    codemagic_api_token: str | None = None,
     signing_mode: str = "apple_id",
     apple_id: str | None = None,
     anisette_url: str | None = None,
     p12_path: str | None = None,
     mobileprovision_path: str | None = None,
-    patch_plist: bool = False,
+    patch_plist: bool = True,
 ) -> InitResult:
     """Initialize `wintoios.json` and `.github/workflows/wintoios-build.yml` in a Flutter repo."""
     project_root = detect_flutter_project(start_dir)
@@ -156,9 +158,16 @@ def initialize_project(
     global_cfg = GlobalConfig.load()
     project_key = detected_repo or project_name
     effective_cm_app_id = codemagic_app_id or os.environ.get("CODEMAGIC_APP_ID", "").strip() or None
-    if provider == "codemagic" and effective_cm_app_id:
-        global_cfg.codemagic_app_ids[project_key] = effective_cm_app_id
-        global_cfg.save()
+    if provider == "codemagic":
+        changed_global = False
+        if effective_cm_app_id:
+            global_cfg.codemagic_app_ids[project_key] = effective_cm_app_id
+            changed_global = True
+        if codemagic_api_token and codemagic_api_token.strip():
+            global_cfg.codemagic_api_token = codemagic_api_token.strip()
+            changed_global = True
+        if changed_global:
+            global_cfg.save()
 
     cfg = ProjectConfig(
         project_name=project_name,
@@ -328,6 +337,47 @@ def resolve_signing_credentials(
     )
 
 
+def ensure_project_ready_for_build(
+    root: Path,
+    cfg: ProjectConfig,
+    *,
+    on_status: Callable[[str], None] | None = None,
+) -> None:
+    """Auto-apply required iOS debug settings & refresh winToIOSFlutter CI templates without affecting Android/existing iOS behavior."""
+    if patch_info_plist_bonjour(root) and on_status:
+        on_status("Auto-configured ios/Runner/Info.plist with Dart VM Service Bonjour keys.")
+
+    if cfg.provider == "codemagic":
+        cm_path = root / "codemagic.yaml"
+        latest_cm = load_codemagic_template()
+        if not cm_path.is_file():
+            write_codemagic_file(root, overwrite=True)
+            if on_status:
+                on_status("Created missing codemagic.yaml.")
+        else:
+            existing_cm = cm_path.read_text(encoding="utf-8")
+            if "winToIOSFlutter" in existing_cm and existing_cm != latest_cm:
+                write_codemagic_file(root, overwrite=True)
+                if on_status:
+                    on_status("Updated codemagic.yaml to latest winToIOSFlutter template.")
+    else:
+        wf_path = root / ".github" / "workflows" / cfg.workflow_file
+        latest_wf = load_workflow_template()
+        if not wf_path.is_file():
+            wf_path.parent.mkdir(parents=True, exist_ok=True)
+            wf_path.write_text(latest_wf, encoding="utf-8")
+            if on_status:
+                on_status(f"Created missing .github/workflows/{cfg.workflow_file}.")
+        else:
+            existing_wf = wf_path.read_text(encoding="utf-8")
+            if "winToIOSFlutter" in existing_wf and existing_wf != latest_wf:
+                wf_path.write_text(latest_wf, encoding="utf-8")
+                if on_status:
+                    on_status(
+                        f"Updated .github/workflows/{cfg.workflow_file} to latest winToIOSFlutter template."
+                    )
+
+
 def execute_run_pipeline(
     *,
     mode: str,  # "rebuild" | "fast" | "install"
@@ -402,6 +452,8 @@ def execute_run_pipeline(
 
     native_hash_for_state: str | None = None
     if mode == "rebuild":
+        ensure_project_ready_for_build(root, cfg, on_status=on_status)
+
         if cfg.provider in ("github", "self-hosted") and not cfg.github_repo:
             raise ValueError(
                 "`github_repo` is not set in wintoios.json. Add `\"github_repo\": \"owner/repo\"`."
