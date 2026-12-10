@@ -17,7 +17,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from wintoios.apple_auth.anisette import AnisetteClient
-from wintoios.apple_auth.gsa import GSASession
+from wintoios.apple_auth.gsa import GSASession, create_apple_ssl_context
 from wintoios.config import get_certs_dir, get_profiles_dir
 from wintoios.signer.csr import generate_key_and_csr, save_certificate_bundle
 
@@ -106,7 +106,9 @@ class AppleDeveloperPortalClient:
         self.anisette = anisette
         self.base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._client = http_client or httpx.Client(timeout=timeout)
+        self._client = http_client or httpx.Client(
+            timeout=timeout, verify=create_apple_ssl_context()
+        )
 
     def close(self) -> None:
         if self._owns_client:

@@ -64,7 +64,7 @@ Read this before starting so there are no surprises:
 | **Bundle ID Conflicts** | If `com.example.app` is already claimed globally, WinToIOSFlutter auto-rewrites it to `com.wto.<hash>.<app>` | Uses your exact Bundle ID |
 | **Extensions (`.appex` / Widgets / Share)** | **Unsupported on Free Apple IDs** — automatically stripped when signing (disable with `--no-strip-extensions`) | Fully supported |
 | **Restricted Capabilities** | Push Notifications, iCloud, App Groups, Apple Pay, Associated Domains, and Watch apps are **not available** on free provisioning profiles | Fully supported |
-| **Extra Tool Needed** | Requires **Docker Desktop + Anisette v3** running locally on Windows | **No Docker needed** (`setup.ps1 -SkipDocker`) |
+| **Extra Tool Needed** | Local **Docker Desktop + Anisette v3** recommended *(automatically falls back to public SideStore Anisette v3 servers if Docker/VT-x is unavailable)* | **No Docker needed** (`setup.ps1 -SkipDocker`) |
 | **First-Launch Trust** | Must tap **Trust** in iOS *Settings → General → VPN & Device Management* once | Trusted automatically |
 
 ### 3. Cloud CI & Workflow Limitations
@@ -236,7 +236,7 @@ Attach any spare Mac as a GitHub Actions self-hosted runner on your repo, then i
    docker pull dadoum/anisette-v3-server:latest
    docker run -d --name anisette -p 6969:6969 --restart always dadoum/anisette-v3-server:latest
    ```
-   *(If `anisette` container already exists: `docker start anisette`.)*
+   *(If `anisette` container already exists: `docker start anisette`. If Docker Desktop cannot run on your PC — e.g. CPU Virtualization VT-x is disabled in BIOS — `winToIOSFlutter` will automatically offer to use a live public SideStore Anisette v3 server instead!)*
 3. *(Optional)* Pre-authenticate your Apple ID now (or let `run` prompt you):
    ```powershell
    winToIOSFlutter auth --apple-id your_email@icloud.com
@@ -313,10 +313,9 @@ Inside any new Flutter project folder:
 1. *(If using Codemagic)* Add the new repo on [codemagic.io](https://codemagic.io/) and copy its new App ID.
 2. Run:
    ```powershell
-   winToIOSFlutter init --patch-plist --provider codemagic
    winToIOSFlutter run
    ```
-   Choose **`[1] Build & Run`** once for the new project, then use **`[2] Fast Run`** daily.
+   On an uninitialized Flutter project, `winToIOSFlutter run` automatically runs first-time auto-setup (`wintoios.json`, CI workflows, and `ios/Runner/Info.plist` Bonjour keys without touching Android or Dart code), then pick **`[1] Build & Run`** once for the new project and **`[2] Fast Run`** daily!
 
 ---
 

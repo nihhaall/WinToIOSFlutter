@@ -17,6 +17,7 @@ htmlcov/
 *.mobileprovision
 *.p12
 *.pem
+!src/wintoios/apple_auth/certs/AppleRootCA.pem
 *.cer
 *.csr
 .wintoios/

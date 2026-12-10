@@ -20,7 +20,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from wintoios import __version__
-from wintoios.apple_auth.anisette import AnisetteClient
+from wintoios.apple_auth.anisette import AnisetteClient, resolve_working_anisette_url
 from wintoios.apple_auth.gsa import AppleGSAClient
 from wintoios.cli.pipeline import (
     configure_ci_provider,
@@ -522,6 +522,7 @@ def run(
             on_auto_reload=lambda p: _status(f"Detected change in {p.name}; triggering hot reload..."),
             confirm_rebuild=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=False),
             confirm_workflow_upload=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
+            confirm_anisette_fallback=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
             prompt_text=lambda msg: Prompt.ask(msg),
             prompt_password=_prompt_secret,
             prompt_2fa=_prompt_2fa,
@@ -555,10 +556,18 @@ def auth(
             _status("No cached Apple ID session found.")
         return
 
-    email = apple_id or Prompt.ask("Apple ID email")
+    email = (apple_id or Prompt.ask("Apple ID email")).strip()
+    if not email:
+        _err("Apple ID email cannot be empty.")
+        raise typer.Exit(2)
     password = _prompt_secret(f"Apple ID password for {email}: ")
     try:
-        with AnisetteClient(anisette_url) as anisette:
+        effective_anisette = resolve_working_anisette_url(
+            anisette_url,
+            confirm_public_fallback=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
+            on_status=_status,
+        )
+        with AnisetteClient(effective_anisette) as anisette:
             with AppleGSAClient(anisette) as gsa:
                 session = gsa.authenticate(
                     email,
@@ -568,7 +577,7 @@ def auth(
                 )
         global_cfg = GlobalConfig.load()
         global_cfg.apple_id = session.apple_id
-        global_cfg.anisette_url = anisette_url
+        global_cfg.anisette_url = effective_anisette
         global_cfg.save()
     except Exception as exc:
         _err(str(exc))
@@ -715,6 +724,7 @@ def tui() -> None:
                 on_trust_prompt=_trust_prompt,
                 confirm_rebuild=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=False),
                 confirm_workflow_upload=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
+                confirm_anisette_fallback=lambda msg: Confirm.ask(f"[yellow]{msg}[/yellow]", default=True),
                 prompt_text=lambda msg: Prompt.ask(msg),
                 prompt_password=_prompt_secret,
                 prompt_2fa=_prompt_2fa,

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from wintoios.apple_auth.anisette import AnisetteClient
+from wintoios.apple_auth.anisette import AnisetteClient, resolve_working_anisette_url
 from wintoios.apple_auth.gsa import AppleGSAClient, GSASession
 from wintoios.apple_auth.portal import AppleDeveloperPortalClient
 from wintoios.config import (
@@ -240,8 +240,10 @@ def resolve_signing_credentials(
     p12_override: Path | None = None,
     p12_password_override: str | None = None,
     mobileprovision_override: Path | None = None,
+    prompt_text: Callable[[str], str] | None = None,
     prompt_password: Callable[[str], str] | None = None,
     prompt_2fa: Callable[[], str] | None = None,
+    confirm_anisette_fallback: Callable[[str], bool] | None = None,
     on_status: Callable[[str], None] | None = None,
 ) -> SigningCredentials:
     """Resolve either BYO `.p12` + `.mobileprovision` or automated Free Apple ID credentials."""
@@ -272,13 +274,26 @@ def resolve_signing_credentials(
         )
 
     # Free Apple ID provisioning via GSA SRP + Anisette v3 + QH65B2 Portal
-    apple_id = apple_id_override or cfg.apple_id or GlobalConfig.load().apple_id
+    apple_id = (apple_id_override or cfg.apple_id or GlobalConfig.load().apple_id or "").strip()
     if not apple_id:
-        if prompt_password is None:
-            raise ValueError("Apple ID email is required (`--apple-id` or `wintoios.json`).")
-        apple_id = input("Apple ID email: ").strip()
+        if prompt_text is not None:
+            apple_id = prompt_text("Apple ID email").strip()
+        elif prompt_password is not None:
+            apple_id = input("Apple ID email: ").strip()
+    if not apple_id:
+        raise ValueError("Apple ID email is required (`--apple-id` or `wintoios.json`).")
 
-    anisette_url = anisette_url_override or cfg.anisette_url or DEFAULT_ANISETTE_URL
+    configured_anisette = (
+        anisette_url_override
+        or os.environ.get("WINTOIOS_ANISETTE_URL", "").strip()
+        or cfg.anisette_url
+        or DEFAULT_ANISETTE_URL
+    )
+    anisette_url = resolve_working_anisette_url(
+        configured_anisette,
+        confirm_public_fallback=confirm_anisette_fallback,
+        on_status=on_status,
+    )
     notices: list[str] = []
 
     with AnisetteClient(anisette_url) as anisette:
@@ -319,9 +334,19 @@ def resolve_signing_credentials(
             f"Bundle ID `{cfg.bundle_id}` was unavailable on free Apple account; "
             f"rewrote to `{bundle.app_id.effective_bundle_id}`."
         )
-    if cfg.effective_bundle_id != bundle.app_id.effective_bundle_id or cfg.apple_id != apple_id:
+    if (
+        cfg.effective_bundle_id != bundle.app_id.effective_bundle_id
+        or cfg.apple_id != apple_id
+        or (not anisette_url_override and cfg.anisette_url != anisette_url)
+    ):
         cfg.apple_id = apple_id
         cfg.effective_bundle_id = bundle.app_id.effective_bundle_id
+        if not anisette_url_override:
+            cfg.anisette_url = anisette_url
+            gcfg = GlobalConfig.load()
+            gcfg.apple_id = apple_id
+            gcfg.anisette_url = anisette_url
+            gcfg.save()
         cfg.save(project_root)
 
     return SigningCredentials(
@@ -401,6 +426,7 @@ def execute_run_pipeline(
     on_auto_reload: Callable[[Path], None] | None = None,
     confirm_rebuild: Callable[[str], bool] | None = None,
     confirm_workflow_upload: Callable[[str], bool] | None = None,
+    confirm_anisette_fallback: Callable[[str], bool] | None = None,
     prompt_text: Callable[[str], str] | None = None,
     prompt_password: Callable[[str], str] | None = None,
     prompt_2fa: Callable[[], str] | None = None,
@@ -599,8 +625,10 @@ def execute_run_pipeline(
         p12_override=p12_path,
         p12_password_override=p12_password,
         mobileprovision_override=mobileprovision_path,
+        prompt_text=prompt_text,
         prompt_password=prompt_password,
         prompt_2fa=prompt_2fa,
+        confirm_anisette_fallback=confirm_anisette_fallback or ((lambda _msg: True) if yes else None),
         on_status=on_status,
     )
     for notice in creds.notices:

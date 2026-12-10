@@ -53,6 +53,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "wintoios.workflow_templates" = ["templates/*.yml", "templates/*.yaml"]
+"wintoios.apple_auth" = ["certs/*.pem"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

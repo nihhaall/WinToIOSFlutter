@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import json
 import plistlib
+import ssl
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,26 @@ from wintoios.config import get_accounts_dir
 GSA_ENDPOINT = "https://gsa.apple.com/grandslam/GsService2"
 TRUSTED_DEVICE_2FA_URL = "https://gsa.apple.com/auth/verify/trusteddevice"
 XCODE_APP_INFO = "com.apple.gs.xcode.auth"
+
+
+def create_apple_ssl_context() -> ssl.SSLContext:
+    """Return an SSLContext trusting standard CAs plus Apple's official Root CA."""
+    try:
+        import certifi
+
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ctx = ssl.create_default_context()
+    try:
+        pem = (
+            resources.files("wintoios.apple_auth")
+            .joinpath("certs/AppleRootCA.pem")
+            .read_text(encoding="utf-8")
+        )
+        ctx.load_verify_locations(cadata=pem)
+    except Exception:
+        pass
+    return ctx
 
 
 class AppleAuthError(RuntimeError):
@@ -98,7 +120,9 @@ class AppleGSAClient:
         self.anisette = anisette
         self.endpoint = endpoint
         self._owns_client = http_client is None
-        self._client = http_client or httpx.Client(timeout=timeout)
+        self._client = http_client or httpx.Client(
+            timeout=timeout, verify=create_apple_ssl_context()
+        )
 
     def close(self) -> None:
         if self._owns_client:

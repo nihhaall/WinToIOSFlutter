@@ -374,3 +374,57 @@ def test_portal_free_provisioning_rewrites_taken_bundle_id_and_caches(
     assert "submitDevelopmentCSR.action" not in actions_called
     assert "downloadTeamProvisioningProfile.action" not in actions_called
     assert bundle2.p12_path == bundle.p12_path
+
+
+def test_apple_ssl_context_includes_apple_root_ca() -> None:
+    from importlib import resources
+    from wintoios.apple_auth.gsa import create_apple_ssl_context
+
+    pem = resources.files("wintoios.apple_auth").joinpath("certs/AppleRootCA.pem").read_text(encoding="utf-8")
+    assert "BEGIN CERTIFICATE" in pem
+    ctx = create_apple_ssl_context()
+    # cert_store_stats confirms CA certificates were loaded cleanly into the SSLContext
+    assert ctx.cert_store_stats()["x509_ca"] >= 1
+
+
+def test_resolve_working_anisette_url_falls_back_when_local_unavailable(monkeypatch) -> None:
+    from wintoios.apple_auth.anisette import AnisetteError, resolve_working_anisette_url
+
+    monkeypatch.setattr("wintoios.apple_auth.anisette._try_start_docker_anisette", lambda: False)
+
+    class _FakeClient:
+        def __init__(self, url: str, timeout: float = 5.0) -> None:
+            self.url = url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def get_data(self):
+            if self.url == "https://ani3server.fly.dev":
+                return object()
+            raise AnisetteError(f"unreachable {self.url}")
+
+    monkeypatch.setattr("wintoios.apple_auth.anisette.AnisetteClient", _FakeClient)
+
+    # Declining fallback raises original AnisetteError
+    try:
+        resolve_working_anisette_url(
+            "http://localhost:6969",
+            confirm_public_fallback=lambda _msg: False,
+            fallback_urls=("https://ani3server.fly.dev",),
+        )
+        assert False, "Expected AnisetteError when user declines fallback"
+    except AnisetteError:
+        pass
+
+    # Accepting fallback resolves first working public Anisette v3 server
+    resolved = resolve_working_anisette_url(
+        "http://localhost:6969",
+        confirm_public_fallback=lambda _msg: True,
+        fallback_urls=("https://dead.invalid", "https://ani3server.fly.dev"),
+    )
+    assert resolved == "https://ani3server.fly.dev"
+

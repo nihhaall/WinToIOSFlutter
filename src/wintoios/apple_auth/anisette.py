@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +21,14 @@ DEFAULT_CLIENT_INFO = (
     "<com.apple.AuthKit/1 (com.apple.dt.Xcode/3594.4.19)>"
 )
 DEFAULT_ROUTING_INFO = "17106176"
+PUBLIC_ANISETTE_FALLBACK_URLS: tuple[str, ...] = (
+    "https://ani3server.fly.dev",
+    "https://mac-ani.jkcoxson.com",
+    "https://ani.jaydenha.uk",
+    "https://anisette.crystall1ne.dev",
+    "https://omni.ethxn.xyz",
+    "https://ani.xu30.top",
+)
 
 
 class AnisetteError(RuntimeError):
@@ -253,3 +263,71 @@ class AnisetteClient:
             )
 
         raise AnisetteError(f"Anisette server at {self.base_url} returned an unexpected response.")
+
+
+def _try_start_docker_anisette() -> bool:
+    """Best-effort attempt to start an existing stopped `anisette` Docker container."""
+    try:
+        proc = subprocess.run(
+            ["docker", "start", "anisette"],
+            capture_output=True,
+            text=True,
+            timeout=12,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def resolve_working_anisette_url(
+    configured_url: str,
+    *,
+    confirm_public_fallback: Callable[[str], bool] | None = None,
+    on_status: Callable[[str], None] | None = None,
+    fallback_urls: tuple[str, ...] = PUBLIC_ANISETTE_FALLBACK_URLS,
+) -> str:
+    """Verify Anisette server reachability; auto-start Docker container or fall back to public Anisette v3."""
+    env_url = os.environ.get("WINTOIOS_ANISETTE_URL", "").strip()
+    target = (configured_url or env_url or DEFAULT_ANISETTE_URL).rstrip("/")
+
+    try:
+        with AnisetteClient(target, timeout=5.0) as client:
+            client.get_data()
+        return target
+    except AnisetteError as primary_err:
+        if target != DEFAULT_ANISETTE_URL.rstrip("/"):
+            raise primary_err
+
+        if on_status:
+            on_status("Local Anisette not responding; trying `docker start anisette`...")
+        if _try_start_docker_anisette():
+            try:
+                with AnisetteClient(target, timeout=6.0) as client:
+                    client.get_data()
+                return target
+            except AnisetteError:
+                pass
+
+        if confirm_public_fallback is None:
+            raise primary_err
+
+        prompt_msg = (
+            f"Local Anisette at {target} is not running (Docker Desktop unavailable).\n"
+            "Use a live public SideStore Anisette v3 server instead (no Docker needed)?"
+        )
+        if not confirm_public_fallback(prompt_msg):
+            raise primary_err
+
+        if on_status:
+            on_status("Finding a reachable public Anisette v3 server...")
+        for candidate in fallback_urls:
+            try:
+                with AnisetteClient(candidate, timeout=6.0) as client:
+                    client.get_data()
+                if on_status:
+                    on_status(f"Using public Anisette server: {candidate}")
+                return candidate
+            except AnisetteError:
+                continue
+        raise primary_err
